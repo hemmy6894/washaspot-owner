@@ -8,6 +8,9 @@ class PrimaryButton extends StatelessWidget {
     this.icon,
     this.isLoading = false,
     this.enabled = true,
+    this.cornerRadius,
+    this.backgroundColor,
+    this.foregroundColor,
   });
 
   final String label;
@@ -15,6 +18,9 @@ class PrimaryButton extends StatelessWidget {
   final IconData? icon;
   final bool isLoading;
   final bool enabled;
+  final double? cornerRadius;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
 
   @override
   Widget build(BuildContext context) {
@@ -22,6 +28,18 @@ class PrimaryButton extends StatelessWidget {
       width: double.infinity,
       height: 50,
       child: FilledButton(
+        style:
+            cornerRadius == null &&
+                backgroundColor == null &&
+                foregroundColor == null
+            ? null
+            : FilledButton.styleFrom(
+                backgroundColor: backgroundColor,
+                foregroundColor: foregroundColor,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(cornerRadius ?? 12),
+                ),
+              ),
         onPressed: enabled && !isLoading ? onPressed : null,
         child: isLoading
             ? const SizedBox.square(

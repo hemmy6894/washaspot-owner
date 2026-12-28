@@ -7,6 +7,8 @@ import 'app_controller.dart';
 import 'washaspot_theme.dart';
 import '../core/data/owner_repositories.dart';
 import '../features/auth/pages/sign_in_page.dart';
+import '../features/auth/pages/reset_password_page.dart';
+import '../features/auth/pages/accept_invitation_page.dart';
 import '../features/auth/auth_controller.dart';
 import '../features/dashboard/pages/dashboard_page.dart';
 
@@ -23,14 +25,27 @@ class WashaSpotApp extends StatelessWidget {
           theme: WashaSpotTheme.light(),
           darkTheme: WashaSpotTheme.dark(),
           themeMode: app.themeMode,
+          // Flutter's material delegate has no Kiswahili catalog in the
+          // installed SDK. AppStrings provides the complete in-app translation.
           locale: const Locale('en'),
           supportedLocales: const [Locale('en')],
           localizationsDelegates: [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
           ],
-          home: app.owner == null
-              ? const SignInPage()
+          home:
+              !app.entryLinkConsumed &&
+                  Uri.base.pathSegments.isNotEmpty &&
+                  Uri.base.pathSegments.last == 'invitation' &&
+                  Uri.base.queryParameters.containsKey('token')
+              ? AcceptInvitationPage(token: Uri.base.queryParameters['token'])
+              : app.owner == null
+              ? (!app.entryLinkConsumed &&
+                        Uri.base.queryParameters.containsKey('recovery_token')
+                    ? ResetPasswordPage(
+                        token: Uri.base.queryParameters['recovery_token'],
+                      )
+                    : const SignInPage())
               : const DashboardShell(),
         );
       },
@@ -40,13 +55,68 @@ class WashaSpotApp extends StatelessWidget {
 
 MultiProvider createOwnerApp({
   required AppController appController,
-  required FixtureOwnerRepository fixtureRepository,
+  FixtureOwnerRepository? fixtureRepository,
+  AuthRepository? authRepository,
+  DashboardRepository? dashboardRepository,
+  SubscriptionRepository? subscriptionRepository,
 }) {
+  final resolvedAuthRepository = authRepository ?? fixtureRepository;
+  final resolvedDashboardRepository = dashboardRepository ?? fixtureRepository;
+  if (resolvedAuthRepository == null || resolvedDashboardRepository == null) {
+    throw ArgumentError('Owner repositories must be provided.');
+  }
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<AppController>.value(value: appController),
-      Provider<AuthRepository>.value(value: fixtureRepository),
-      Provider<DashboardRepository>.value(value: fixtureRepository),
+      Provider<AuthRepository>.value(value: resolvedAuthRepository),
+      Provider<DashboardRepository>.value(value: resolvedDashboardRepository),
+      if (subscriptionRepository != null ||
+          resolvedAuthRepository is SubscriptionRepository)
+        Provider<SubscriptionRepository>.value(
+          value:
+              subscriptionRepository ??
+              resolvedAuthRepository as SubscriptionRepository,
+        ),
+      if (resolvedAuthRepository is RouterActionRepository)
+        Provider<RouterActionRepository>.value(
+          value: resolvedAuthRepository as RouterActionRepository,
+        ),
+      if (resolvedAuthRepository is SiteRepository)
+        Provider<SiteRepository>.value(
+          value: resolvedAuthRepository as SiteRepository,
+        ),
+      if (resolvedAuthRepository is RouterSetupRepository)
+        Provider<RouterSetupRepository>.value(
+          value: resolvedAuthRepository as RouterSetupRepository,
+        ),
+      if (resolvedAuthRepository is WifiPlanRepository)
+        Provider<WifiPlanRepository>.value(
+          value: resolvedAuthRepository as WifiPlanRepository,
+        ),
+      if (resolvedAuthRepository is VoucherRepository)
+        Provider<VoucherRepository>.value(
+          value: resolvedAuthRepository as VoucherRepository,
+        ),
+      if (resolvedAuthRepository is SalesRepository)
+        Provider<SalesRepository>.value(
+          value: resolvedAuthRepository as SalesRepository,
+        ),
+      if (resolvedAuthRepository is ReportRepository)
+        Provider<ReportRepository>.value(
+          value: resolvedAuthRepository as ReportRepository,
+        ),
+      if (resolvedAuthRepository is AgentRepository)
+        Provider<AgentRepository>.value(
+          value: resolvedAuthRepository as AgentRepository,
+        ),
+      if (resolvedAuthRepository is OwnerSettingsRepository)
+        Provider<OwnerSettingsRepository>.value(
+          value: resolvedAuthRepository as OwnerSettingsRepository,
+        ),
+      if (resolvedAuthRepository is BandwidthRepository)
+        Provider<BandwidthRepository>.value(
+          value: resolvedAuthRepository as BandwidthRepository,
+        ),
       ChangeNotifierProvider<SignInController>(
         create: (context) => SignInController(context.read<AuthRepository>()),
       ),

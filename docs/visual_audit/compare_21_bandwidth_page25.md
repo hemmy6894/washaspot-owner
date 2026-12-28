@@ -1,0 +1,21 @@
+# Page 25/47: Bandwidth profile and deployment states
+
+Source: [one-workflow handoff PDF](../../output/pdf/WashaSpot_Owner_One_Page_One_Workflow_Handoff.pdf), page 25. English/light PDF panels were cropped to 393 × 844 beside Flutter captures at the same viewport. Fixture values are Standard, Mikocheni, 10 Mbps down and 5 Mbps up. The PDF includes OS status and gesture chrome; Flutter Web and widget captures contain only the app viewport.
+
+| ID | Approved PDF | Flutter capture |
+| --- | --- | --- |
+| 21 Bandwidth profile | ![PDF 21](reference/page25_21_en_light.png) | ![Flutter 21](current/page25_21_en_light.png) |
+| 21A Bandwidth impact review | ![PDF 21A](reference/page25_21A_en_light.png) | ![Flutter 21A](current/page25_21A_en_light.png) |
+| 21B Bandwidth status and history | ![PDF 21B](reference/page25_21B_en_light.png) | ![Flutter 21B](current/page25_21B_en_light.png) |
+
+Other captures: [21 EN dark](current/page25_21_en_dark.png), [21 SW light](current/page25_21_sw_light.png), [21 SW dark](current/page25_21_sw_dark.png), [21A EN dark](current/page25_21A_en_dark.png), [21A SW light](current/page25_21A_sw_light.png), [21A SW dark](current/page25_21A_sw_dark.png), [21B EN dark](current/page25_21B_en_dark.png), [21B SW light](current/page25_21B_sw_light.png), [21B SW dark](current/page25_21B_sw_dark.png). The PDF has no approved Kiswahili or dark page 25 panels; those use the shared theme and localization.
+
+The running Flutter Web fixture was inspected at 393 × 844 through Home → Plans → Manage bandwidth profiles. Review deployment opened 21A with Standard · Mikocheni and 10/5 speeds. Confirm deployment showed “Deployment unavailable” and “No router change was sent.” Back to profile, View policy history, Check status, app-bar Back, and return to the Plans list were checked. Web snapshots were inspected; the linked PNGs are reproducible Flutter widget captures. No production router action occurred.
+
+PAGE 21 is `lib/features/plans/pages/bandwidth_profile_page.dart`. It loads paginated owner-scoped profiles and plans. An existing unchanged profile sends no write; saving a new profile uses `POST /api/v1/owner/bandwidth-profiles` with a stable `Idempotency-Key`; editing a saved profile uses PATCH. A profile ID and matching response fields are required before inline STATE 21A. The selected plan is available through the Review impact card. 21A reads `GET /api/v1/owner/plans/{planId}/bandwidth-applications/impact-preview` and checks its plan/profile IDs. The locally updated backend replays the same owner/key/body profile create and returns 409 for changed details. Deployment submission remains blocked by `503 NETWORK_INTEGRATION_DISABLED` in the current contract, so the confirm button never claims success or sends a command.
+
+STATE 21B is local to PAGE 21 and reads `GET /api/v1/owner/plans/{planId}/bandwidth-applications` on entry and Check status. A live empty history shows “Verification pending”; saved entries use their API status and timestamps. The PDF's “Verified on Router 01” row is present only in the visual fixture and is not substituted for live API data. A current confirmed history record would display Verified instead of a pending notice.
+
+Visual differences remain: the editable profile field has a chooser icon, the speed field uses separate editable numeric values within one card, and the impact review shows the eligible-router count returned by the API. The PDF's OS chrome, font rasterization and icon shapes also differ from Web capture. A 99/100 score is not claimed. Authenticated production reads/writes and a private deployment transport remain unverified.
+
+Local checks: `test/bandwidth_page25_test.dart` passed saved-profile review without a write, blocked confirm without a command, new-profile keyed retry, denied/empty reads, plan selection, invalid preview rejection, and confirmed/failed history rendering. `tool/page25_visual_capture_test.dart` passed all four EN/SW light/dark captures. The full Flutter suite passed 191 tests; `flutter analyze` and the `/owner/` release Web build passed. Laravel `PlanOwnerApiTest` passed 4 tests/51 assertions; Pint and OpenAPI JSON parsing passed. No live profile was created or router command sent.

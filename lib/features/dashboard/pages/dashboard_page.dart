@@ -7,6 +7,7 @@ import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/brand_header.dart';
 import '../../../shared/widgets/notice_card.dart';
+import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/section_heading.dart';
 import '../../routers/pages/router_detail_page.dart';
@@ -28,57 +29,82 @@ class DashboardShell extends StatefulWidget {
 
 class _DashboardShellState extends State<DashboardShell> {
   int _selectedIndex = 0;
+  AppController? _appController;
+  int _observedHomeRefreshVersion = 0;
+  int _observedLocationsRefreshVersion = 0;
+  int _observedNavigationRequestVersion = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = context.read<AppController>();
+    if (identical(_appController, app)) {
+      return;
+    }
+    _appController?.removeListener(_handleAppChange);
+    _appController = app;
+    _observedHomeRefreshVersion = app.homeRefreshVersion;
+    _observedLocationsRefreshVersion = app.locationsRefreshVersion;
+    _observedNavigationRequestVersion = app.navigationRequestVersion;
+    app.addListener(_handleAppChange);
+  }
+
+  void _handleAppChange() {
+    final app = _appController;
+    if (!mounted || app == null) {
+      return;
+    }
+    if (app.navigationRequestVersion != _observedNavigationRequestVersion) {
+      _observedNavigationRequestVersion = app.navigationRequestVersion;
+      setState(() => _selectedIndex = app.requestedTabIndex);
+    } else if (app.locationsRefreshVersion !=
+        _observedLocationsRefreshVersion) {
+      _observedLocationsRefreshVersion = app.locationsRefreshVersion;
+      setState(() => _selectedIndex = 1);
+    } else if (app.homeRefreshVersion != _observedHomeRefreshVersion) {
+      _observedHomeRefreshVersion = app.homeRefreshVersion;
+      setState(() => _selectedIndex = 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _appController?.removeListener(_handleAppChange);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final destinations = [
-      strings.text('home'),
-      strings.text('sites'),
-      strings.text('plans'),
-      strings.text('sales'),
-      strings.text('more'),
-    ];
+    final app = context.watch<AppController>();
+    final hasAccess = app.hasSubscriptionAccess;
     final pages = [
-      const DashboardPage(),
-      const SitesPage(),
-      const WiFiPlansPage(),
-      const SalesPage(),
-      const OwnerSettingsPage(),
+      DashboardPage(key: ValueKey(app.homeRefreshVersion)),
+      if (hasAccess)
+        SitesPage(key: ValueKey(app.locationsRefreshVersion))
+      else
+        const _SubscriptionLockedTab(),
+      if (hasAccess) const WiFiPlansPage() else const _SubscriptionLockedTab(),
+      if (hasAccess) const SalesPage() else const _SubscriptionLockedTab(),
+      if (hasAccess)
+        const OwnerSettingsPage()
+      else
+        const _SubscriptionLockedTab(),
     ];
+    final selectedIndex =
+        !hasAccess && _selectedIndex != 0 && _selectedIndex != 4
+        ? 0
+        : _selectedIndex;
     return Scaffold(
-      body: IndexedStack(index: _selectedIndex, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home_rounded),
-            label: destinations[0],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.place_outlined),
-            selectedIcon: const Icon(Icons.place_rounded),
-            label: destinations[1],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.confirmation_number_outlined),
-            selectedIcon: const Icon(Icons.confirmation_number_rounded),
-            label: destinations[2],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.bar_chart_outlined),
-            selectedIcon: const Icon(Icons.bar_chart_rounded),
-            label: destinations[3],
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.more_horiz_rounded),
-            selectedIcon: const Icon(Icons.more_horiz_rounded),
-            label: destinations[4],
-          ),
-        ],
+      body: IndexedStack(index: selectedIndex, children: pages),
+      bottomNavigationBar: OwnerBottomNavigation(
+        selectedIndex: selectedIndex,
+        hasAccess: hasAccess,
+        onDestinationSelected: (index) {
+          if (!hasAccess && index != 0 && index != 4) {
+            return;
+          }
+          setState(() => _selectedIndex = index);
+        },
       ),
     );
   }
@@ -89,6 +115,53 @@ class DashboardPage extends StatefulWidget {
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _SubscriptionLockedTab extends StatelessWidget {
+  const _SubscriptionLockedTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              strings.text('managementLocked'),
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            NoticeCard(
+              title: strings.text('paymentRequiredTitle'),
+              message: strings.text('paymentRequiredBody'),
+              color: context.ownerColors.warning,
+              surface: context.ownerColors.warningSurface,
+              icon: Icons.lock_outline_rounded,
+            ),
+            const Spacer(),
+            Center(
+              child: TextButton(
+                onPressed: () async {
+                  try {
+                    await context.read<AuthRepository>().signOut();
+                  } finally {
+                    if (context.mounted) {
+                      context.read<AppController>().signOut();
+                    }
+                  }
+                },
+                child: Text(strings.text('signOut')),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _DashboardPageState extends State<DashboardPage> {
@@ -103,7 +176,13 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _load() {
     final app = context.read<AppController>();
-    _dashboard = context.read<DashboardRepository>().fetchDashboard(app.owner!);
+    _dashboard = context
+        .read<DashboardRepository>()
+        .fetchDashboard(app.owner!)
+        .then((snapshot) {
+          app.setSubscriptionStatus(snapshot.subscriptionStatus);
+          return snapshot;
+        });
   }
 
   @override
@@ -135,6 +214,7 @@ class _DashboardPageState extends State<DashboardPage> {
         return _DashboardContent(
           snapshot: snapshot.data!,
           expandedMetric: _expandedMetric,
+          onRenewed: context.read<AppController>().refreshHomeAfterPayment,
           onExpand: (metric) => setState(
             () => _expandedMetric = _expandedMetric == metric ? null : metric,
           ),
@@ -149,20 +229,25 @@ class _DashboardContent extends StatelessWidget {
     required this.snapshot,
     required this.expandedMetric,
     required this.onExpand,
+    required this.onRenewed,
   });
 
   final DashboardSnapshot snapshot;
   final String? expandedMetric;
   final ValueChanged<String> onExpand;
+  final VoidCallback onRenewed;
 
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
     final app = context.watch<AppController>();
-    final isExpired = app.isSubscriptionExpired;
-    final isSetupComplete = app.isSetupComplete;
-    final amount = formatTzs(snapshot.wifiSalesTzs);
+    final isExpired =
+        !snapshot.hasActiveSubscription || app.isSubscriptionExpired;
+    final isSetupComplete = snapshot.setupComplete ?? app.isSetupComplete;
+    final amount = snapshot.wifiSalesTzs == null
+        ? strings.text('dataUnavailable')
+        : formatTzs(snapshot.wifiSalesTzs!);
 
     if (!isSetupComplete && !isExpired) {
       return ListView(
@@ -188,12 +273,6 @@ class _DashboardContent extends StatelessWidget {
           Text(
             strings.text('setupTotalsAppear'),
             style: theme.textTheme.bodySmall,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            strings.text('sampleData'),
-            style: theme.textTheme.labelSmall,
             textAlign: TextAlign.center,
           ),
         ],
@@ -231,36 +310,47 @@ class _DashboardContent extends StatelessWidget {
           const SizedBox(height: 13),
           PrimaryButton(
             label: strings.text('renewSubscription'),
-            onPressed: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => const RenewalPaymentSheet(),
-            ),
+            onPressed: () async {
+              final confirmed = await showModalBottomSheet<bool>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => const RenewalPaymentSheet(),
+              );
+              if (confirmed == true) {
+                onRenewed();
+              }
+            },
           ),
           const SizedBox(height: 14),
         ],
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             _FilterPill(
               icon: Icons.place_outlined,
               label: strings.text('allSites'),
             ),
-            const SizedBox(width: 8),
             _FilterPill(
               icon: Icons.keyboard_arrow_down_rounded,
               label: strings.text('today'),
             ),
-            const Spacer(),
-            Icon(Icons.circle, size: 7, color: theme.colorScheme.secondary),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                strings.text('updatedAgo', {
-                  'count': snapshot.updatedMinutesAgo,
-                }),
-                style: theme.textTheme.labelSmall,
-                overflow: TextOverflow.ellipsis,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.circle, size: 7, color: theme.colorScheme.secondary),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    strings.text('updatedAgo', {
+                      'count': snapshot.updatedMinutesAgo,
+                    }),
+                    style: theme.textTheme.labelSmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -271,7 +361,7 @@ class _DashboardContent extends StatelessWidget {
               child: _MetricTile(
                 icon: Icons.people_alt_outlined,
                 label: strings.text('connectedSessions'),
-                value: '${snapshot.connectedSessions}',
+                value: snapshot.connectedSessions?.toString() ?? '—',
                 isExpanded: expandedMetric == 'sessions',
                 onTap: () => onExpand('sessions'),
               ),
@@ -282,11 +372,11 @@ class _DashboardContent extends StatelessWidget {
                 icon: Icons.wifi_rounded,
                 label: strings.text('routersOnline'),
                 value: '${snapshot.routersOnline} / ${snapshot.routersTotal}',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const SitesPage(),
-                  ),
-                ),
+                onTap: isExpired
+                    ? () {}
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const SitesPage()),
+                      ),
               ),
             ),
           ],
@@ -308,12 +398,14 @@ class _DashboardContent extends StatelessWidget {
               child: _MetricTile(
                 icon: Icons.confirmation_number_outlined,
                 label: strings.text('passesIssued'),
-                value: '${snapshot.passesIssued}',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const VoucherBatchesPage(),
-                  ),
-                ),
+                value: snapshot.passesIssued?.toString() ?? '—',
+                onTap: isExpired
+                    ? () {}
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const VoucherBatchesPage(),
+                        ),
+                      ),
               ),
             ),
           ],
@@ -332,16 +424,14 @@ class _DashboardContent extends StatelessWidget {
           _ExpandedMetricCard(snapshot: snapshot, kind: expandedMetric!),
           const SizedBox(height: 12),
         ] else if (!isExpired) ...[
-          _SalesBySiteCard(snapshot: snapshot),
-          const SizedBox(height: 11),
-          _AttentionCard(router: snapshot.attentionRouter),
+          if (snapshot.salesBySite case final salesBySite?
+              when salesBySite.isNotEmpty) ...[
+            _SalesBySiteCard(snapshot: snapshot),
+            const SizedBox(height: 11),
+          ],
+          if (snapshot.attentionRouter case final router?)
+            _AttentionCard(router: router),
         ],
-        const SizedBox(height: 12),
-        Text(
-          strings.text('sampleData'),
-          style: theme.textTheme.labelSmall,
-          textAlign: TextAlign.center,
-        ),
       ],
     );
   }
@@ -393,7 +483,9 @@ class SetupChecklistCard extends StatelessWidget {
       );
     } else if (app.setupStep == 1) {
       completed = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(builder: (_) => const ConnectRouterPage(siteName: 'Mikocheni')),
+        MaterialPageRoute<bool>(
+          builder: (_) => const ConnectRouterPage(siteName: 'Mikocheni'),
+        ),
       );
     } else {
       await Navigator.of(context).push<void>(
@@ -403,6 +495,9 @@ class SetupChecklistCard extends StatelessWidget {
     }
     if (completed == true) {
       await app.completeSetupStep();
+      if (app.setupStep == 1) {
+        app.openLocationsAfterSave();
+      }
     }
   }
 
@@ -602,7 +697,8 @@ class _SalesBySiteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
-    final maxAmount = snapshot.salesBySite
+    final salesBySite = snapshot.salesBySite ?? const <SiteSales>[];
+    final maxAmount = salesBySite
         .map((site) => site.amountTzs)
         .fold<int>(0, (a, b) => a > b ? a : b);
     return Card(
@@ -618,20 +714,15 @@ class _SalesBySiteCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            for (
-              var index = 0;
-              index < snapshot.salesBySite.length;
-              index++
-            ) ...[
+            for (var index = 0; index < salesBySite.length; index++) ...[
               _SalesBar(
-                site: snapshot.salesBySite[index],
+                site: salesBySite[index],
                 maximum: maxAmount,
                 color: index == 0
                     ? theme.colorScheme.primary
                     : context.ownerColors.chartSecondary,
               ),
-              if (index < snapshot.salesBySite.length - 1)
-                const SizedBox(height: 9),
+              if (index < salesBySite.length - 1) const SizedBox(height: 9),
             ],
           ],
         ),
@@ -801,7 +892,9 @@ class _ExpandedMetricCard extends StatelessWidget {
             const SizedBox(height: 10),
             if (isSessions) ...[
               Text(
-                '${snapshot.connectedSessions} · ${strings.text('onlineCustomers', {'count': snapshot.connectedSessions})}',
+                snapshot.connectedSessions == null
+                    ? strings.text('dataUnavailable')
+                    : '${snapshot.connectedSessions} · ${strings.text('onlineCustomers', {'count': snapshot.connectedSessions ?? 0})}',
                 style: theme.textTheme.bodyMedium,
               ),
               const SizedBox(height: 9),
@@ -810,7 +903,7 @@ class _ExpandedMetricCard extends StatelessWidget {
                 style: theme.textTheme.bodySmall,
               ),
             ] else ...[
-              for (final site in snapshot.salesBySite)
+              for (final site in snapshot.salesBySite ?? const <SiteSales>[])
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -821,6 +914,11 @@ class _ExpandedMetricCard extends StatelessWidget {
                     formatTzs(site.amountTzs),
                     style: theme.textTheme.labelLarge,
                   ),
+                ),
+              if (snapshot.salesBySite == null || snapshot.salesBySite!.isEmpty)
+                Text(
+                  strings.text('dataUnavailable'),
+                  style: theme.textTheme.bodySmall,
                 ),
             ],
           ],

@@ -1,0 +1,21 @@
+# Sales workflow: PDF pages 28–30
+
+The reference column is cropped from the latest one-page-per-workflow handoff PDF. The Flutter column is a 393 × 844 fixture capture from the same app pages. The running Flutter Web fixture was also walked at 393 × 844 through Sales → View and reconcile payments → Open selected payment → Check payment status → Back to payments → Back to sales. Its accessibility tree showed the titles, actions, five bottom tabs, and a still-pending result after the read-only check.
+
+| PDF page and ID | Reference beside Flutter, English light |
+| --- | --- |
+| 28 · PAGE 23 | ![Page 28 PDF and Flutter](compare_page28_30/page28_side_by_side.png) |
+| 29 · PAGE 23A | ![Page 29 PDF and Flutter](compare_page28_30/page29_side_by_side.png) |
+| 30 · PAGE 23B | ![Page 30 PDF and Flutter](compare_page28_30/page30_side_by_side.png) |
+
+The capture test also produced [PAGE 23 dark](current/page28_23_en_dark.png), [23A dark](current/page29_23A_en_dark.png), [23B dark](current/page30_23B_en_dark.png), [PAGE 23 Kiswahili light](current/page28_23_sw_light.png), [23A Kiswahili light](current/page29_23A_sw_light.png), [23B Kiswahili light](current/page30_23B_sw_light.png), [PAGE 23 Kiswahili dark](current/page28_23_sw_dark.png), [23A Kiswahili dark](current/page29_23A_sw_dark.png), and [23B Kiswahili dark](current/page30_23B_sw_dark.png). The PDF provides only an English light panel for these pages; dark and Kiswahili follow the shared theme and translation tokens.
+
+PAGE 23 is `lib/features/sales/pages/sales_page.dart`. The Sales tab opens it. Its confirmed amount comes from `GET /api/v1/owner/reports/sales` for the device's current day. The pending and refund rows come from owner-scoped `GET /api/v1/owner/sales`. The settlement amount is deliberately unavailable in live mode: the current report does not provide one. The fixture shows the PDF's TZS 61,000 solely for visual review. Loading and failed reads remain visible, and the More menu keeps Reports and Agents reachable.
+
+PAGE 23A is `lib/features/sales/pages/guest_payment_activity_page.dart`. The PAGE 23 footer opens it. All, Confirmed, and Pending filters are visible; the overflow filter exposes Failed and reconciliation-required. Each filter sends `status` to the API, and Load more follows `meta.last_page`. Empty results disable Open selected payment. A row or the footer opens the returned sale. Back returns to PAGE 23. The running Web fixture checked the confirmed filter, an empty failed filter, and Back.
+
+PAGE 23B is `lib/features/sales/pages/payment_detail_page.dart`. The selected sale ID is read again from `GET /api/v1/owner/sales/{saleId}`; Check payment status repeats that GET without creating a payment. The page shows the saved status, amount, method, refund state, duration, and the owner-scoped site name when that read is permitted. Back returns to 23A or the PAGE 23 row that opened it. A widget test verifies that pending becomes confirmed only after a second repository response.
+
+Visual differences remain: the PDF includes a simulated 9:41 OS status bar and gesture handle that Flutter Web does not draw; its PAGE 23 sample names `Order DEMO-104`, while the fixture API-shaped ID renders `Order 104`. PAGE 23A says Today in the PDF; the app says Recent because the backend currently filters the list by `confirmed_at`, which is null for pending sales. Flutter's card, chip, font, and nav rendering vary slightly from the flat design. No numeric visual score is assigned.
+
+Verification: `test/sales_pages28_30_test.dart`, `test/api_owner_repository_test.dart`, the existing sales workflow in `test/widget_test.dart`, and `tool/page28_30_visual_capture_test.dart` passed. The full Flutter suite passed 204 tests, `flutter analyze --no-pub` found no issues, and `flutter build web --release --base-href /owner/ --no-wasm-dry-run` succeeded. Laravel `OwnerReadApiTest` passed 12 tests/105 assertions and `VoucherExportApiTest` passed 4 tests/81 assertions. These are local fixture/MockClient or local Laravel checks. Production owner data, provider reconciliation, settled accounting, Android rendering, and 99/100 visual signoff remain unverified. No live payment or refund action was sent.

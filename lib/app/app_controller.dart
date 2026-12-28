@@ -21,17 +21,61 @@ class AppController extends ChangeNotifier {
   ThemeMode themeMode = ThemeMode.system;
   String languageCode = 'en';
   OwnerProfile? owner;
-  bool isSubscriptionExpired = false;
+  String subscriptionStatus = 'PENDING';
+  bool isSubscriptionExpired = true;
+  bool get hasSubscriptionAccess =>
+      subscriptionStatus == 'ACTIVE' && !isSubscriptionExpired;
   bool isSetupComplete = true;
   int setupStep = 0;
+  int homeRefreshVersion = 0;
+  int locationsRefreshVersion = 0;
+  int navigationRequestVersion = 0;
+  int requestedTabIndex = 0;
+  String? sessionRestoreErrorMessageKey;
+  bool entryLinkConsumed = false;
 
   void signIn(OwnerProfile profile) {
     owner = profile;
+    subscriptionStatus = 'PENDING';
+    isSubscriptionExpired = true;
     notifyListeners();
   }
 
   void signOut() {
     owner = null;
+    subscriptionStatus = 'PENDING';
+    isSubscriptionExpired = true;
+    notifyListeners();
+  }
+
+  void returnToSignInFromEntryLink() {
+    entryLinkConsumed = true;
+    signOut();
+  }
+
+  void setSubscriptionStatus(String status) {
+    final isActive = status == 'ACTIVE';
+    if (subscriptionStatus == status && isSubscriptionExpired == !isActive) {
+      return;
+    }
+    subscriptionStatus = status;
+    isSubscriptionExpired = !isActive;
+    notifyListeners();
+  }
+
+  void refreshHomeAfterPayment() {
+    homeRefreshVersion++;
+    notifyListeners();
+  }
+
+  void openLocationsAfterSave() {
+    locationsRefreshVersion++;
+    notifyListeners();
+  }
+
+  void requestTab(int index) {
+    requestedTabIndex = index;
+    navigationRequestVersion++;
     notifyListeners();
   }
 
@@ -74,7 +118,7 @@ class AppController extends ChangeNotifier {
 
   void previewExpiredAccess(bool isExpired) {
     isSubscriptionExpired = isExpired;
+    subscriptionStatus = isExpired ? 'EXPIRED' : 'ACTIVE';
     notifyListeners();
   }
 }
-

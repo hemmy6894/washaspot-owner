@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
 import '../../../app/washaspot_theme.dart';
+import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/brand_header.dart';
 import '../../../shared/widgets/primary_button.dart';
 import 'add_location_page.dart';
@@ -16,6 +18,17 @@ class SitesPage extends StatefulWidget {
 
 class _SitesPageState extends State<SitesPage> {
   String _statusFilter = 'all';
+  late Future<List<OwnerSite>> _sitesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSites();
+  }
+
+  void _loadSites() {
+    _sitesFuture = context.read<SiteRepository>().fetchSites();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +44,7 @@ class _SitesPageState extends State<SitesPage> {
                 const BrandHeader(),
                 const SizedBox(height: 20),
                 Text(
-                  strings.text('sites'),
+                  strings.text('locationsTitle'),
                   style: theme.textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 4),
@@ -40,9 +53,18 @@ class _SitesPageState extends State<SitesPage> {
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 18),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     Chip(
+                      backgroundColor:
+                          theme.colorScheme.surfaceContainerHighest,
+                      side: BorderSide.none,
+                      labelStyle: theme.textTheme.labelSmall?.copyWith(
+                        color: context.ownerColors.accent,
+                        fontWeight: FontWeight.w700,
+                      ),
                       label: Text(
                         strings.text(
                           _statusFilter == 'all'
@@ -54,7 +76,6 @@ class _SitesPageState extends State<SitesPage> {
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
-                    const SizedBox(width: 8),
                     PopupMenuButton<String>(
                       tooltip: strings.text('filterByStatus'),
                       onSelected: (value) =>
@@ -74,7 +95,17 @@ class _SitesPageState extends State<SitesPage> {
                         ),
                       ],
                       child: Chip(
-                        avatar: const Icon(Icons.filter_list_rounded, size: 16),
+                        backgroundColor: theme.colorScheme.surface,
+                        side: BorderSide(color: theme.colorScheme.outline),
+                        labelStyle: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        avatar: Icon(
+                          Icons.filter_list_rounded,
+                          size: 16,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                         label: Text(strings.text('filterByStatus')),
                         visualDensity: VisualDensity.compact,
                       ),
@@ -82,25 +113,83 @@ class _SitesPageState extends State<SitesPage> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Card(
-                  child: Column(
-                    children: [
-                      if (_statusFilter != 'attention')
-                        _LocationCard(
-                          name: strings.text('mikocheni'),
-                          summary: strings.text('mikocheniSiteSummary'),
-                          isOnline: true,
+                FutureBuilder<List<OwnerSite>>(
+                  future: _sitesFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.hasError) {
+                      final error = snapshot.error;
+                      return _SitesState(
+                        message: strings.text(
+                          error is OwnerRepositoryException
+                              ? error.messageKey
+                              : 'apiRequestFailed',
                         ),
-                      if (_statusFilter == 'all')
-                        const Divider(height: 1, indent: 14, endIndent: 14),
-                      if (_statusFilter != 'online')
-                        _LocationCard(
-                          name: strings.text('sinza'),
-                          summary: strings.text('sinzaSiteSummary'),
-                          isOnline: false,
+                        action: TextButton(
+                          onPressed: () => setState(_loadSites),
+                          child: Text(strings.text('retry')),
                         ),
-                    ],
-                  ),
+                      );
+                    }
+                    if (!snapshot.hasData) {
+                      return _SitesState(
+                        message: strings.text('loading'),
+                        action: const CircularProgressIndicator(),
+                      );
+                    }
+                    final sites = snapshot.data!;
+                    final visibleSites = sites
+                        .where((site) {
+                          final hasStaleRouters =
+                              site.routerCount != null &&
+                              site.onlineRouterCount != null &&
+                              site.onlineRouterCount! < site.routerCount!;
+                          if (_statusFilter == 'online') {
+                            return site.status == 'ACTIVE' && !hasStaleRouters;
+                          }
+                          if (_statusFilter == 'attention') {
+                            return site.status != 'ACTIVE' || hasStaleRouters;
+                          }
+                          return true;
+                        })
+                        .toList(growable: false);
+                    if (visibleSites.isEmpty) {
+                      return _SitesState(
+                        message: strings.text(
+                          sites.isEmpty
+                              ? 'noLocationsYet'
+                              : 'noMatchingLocations',
+                        ),
+                        action: TextButton(
+                          onPressed: () => setState(_loadSites),
+                          child: Text(strings.text('retry')),
+                        ),
+                      );
+                    }
+                    return Card(
+                      margin: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          for (
+                            var index = 0;
+                            index < visibleSites.length;
+                            index++
+                          ) ...[
+                            if (index > 0)
+                              const Divider(
+                                height: 1,
+                                indent: 14,
+                                endIndent: 14,
+                              ),
+                            _LocationCard(
+                              site: visibleSites[index],
+                              summary: _siteSummary(visibleSites[index]),
+                              onReturn: () => setState(_loadSites),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),
@@ -112,48 +201,106 @@ class _SitesPageState extends State<SitesPage> {
             ),
             child: PrimaryButton(
               label: strings.text('addLocation'),
-              icon: Icons.add_location_alt_outlined,
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => const AddLocationPage(),
-                ),
-              ),
+              onPressed: () async {
+                await Navigator.of(context).push<bool>(
+                  MaterialPageRoute<bool>(
+                    builder: (_) => const AddLocationPage(),
+                  ),
+                );
+                if (mounted) {
+                  setState(_loadSites);
+                }
+              },
             ),
           ),
         ],
       ),
     );
   }
+
+  String _siteSummary(OwnerSite site) {
+    final strings = AppStrings.of(context);
+    final routerCount = site.routerCount;
+    final onlineCount = site.onlineRouterCount;
+    final apCount = site.accessPointCount;
+    final sessionCount = site.activeSessionCount;
+    final routers = routerCount == null
+        ? strings.text('siteRouterCountUnavailable')
+        : onlineCount != null && onlineCount < routerCount
+        ? strings.text('siteRoutersOnlineOf', {
+            'online': '$onlineCount',
+            'total': '$routerCount',
+          })
+        : strings.text(
+            routerCount == 1 ? 'routerCountSingular' : 'routerCountPlural',
+            {'count': '$routerCount'},
+          );
+    final aps = apCount == 0
+        ? null
+        : apCount == null
+        ? strings.text('siteApCountUnavailable')
+        : strings.text(
+            apCount == 1
+                ? 'siteRegisteredApSingular'
+                : 'siteRegisteredApPlural',
+            {'count': '$apCount'},
+          );
+    final sessions = sessionCount == null
+        ? strings.text('siteSessionCountUnavailable')
+        : strings.text(
+            sessionCount == 1
+                ? 'siteActiveSessionSingular'
+                : 'siteActiveSessionPlural',
+            {'count': '$sessionCount'},
+          );
+    return [routers, ?aps, sessions].join(' · ');
+  }
 }
 
 class _LocationCard extends StatelessWidget {
   const _LocationCard({
-    required this.name,
+    required this.site,
     required this.summary,
-    required this.isOnline,
+    required this.onReturn,
   });
 
-  final String name;
+  final OwnerSite site;
   final String summary;
-  final bool isOnline;
+  final VoidCallback onReturn;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => SiteDetailPage(siteName: name)),
-      ),
-      leading: Icon(
-        Icons.place_outlined,
-        color: isOnline
-            ? context.ownerColors.success
-            : context.ownerColors.warning,
-      ),
-      title: Text(name, style: theme.textTheme.titleSmall),
+      onTap: () async {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                SiteDetailPage(siteName: site.name, siteId: site.siteId),
+          ),
+        );
+        if (context.mounted) onReturn();
+      },
+      title: Text(site.name, style: theme.textTheme.titleSmall),
       subtitle: Text(summary),
       trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
+}
+
+class _SitesState extends StatelessWidget {
+  const _SitesState({required this.message, required this.action});
+
+  final String message;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(22),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [Text(message), const SizedBox(height: 12), action],
+    ),
+  );
 }

@@ -1,9 +1,19 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:convert';
+import 'dart:math';
 
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
+import '../../../app/washaspot_theme.dart';
+import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/notice_card.dart';
 import '../../../shared/widgets/owner_app_bar.dart';
+import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/secondary_text_button.dart';
+import 'wifi_plan_detail_page.dart';
 
 class CreateWiFiPlanPage extends StatefulWidget {
   const CreateWiFiPlanPage({super.key});
@@ -14,12 +24,131 @@ class CreateWiFiPlanPage extends StatefulWidget {
 
 class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
   final _nameController = TextEditingController(text: '24-hour Wi-Fi');
+  final _priceController = TextEditingController(text: '3,000');
+  late Future<List<OwnerSite>> _sites;
+  String? _selectedSiteId;
+  String? _selectedSiteName;
+  int _durationHours = 24;
+  String? _errorKey;
+  bool _isSaving = false;
   String _step = 'edit';
+  String _idempotencyKey = _newKey();
+  String? _reviewedPayload;
+  OwnerWifiPlan? _createdPlan;
+
+  static String _newKey() =>
+      'owner-plan-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(0x7fffffff)}';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSites();
+  }
+
+  void _loadSites() {
+    _sites = context.read<SiteRepository>().fetchSites();
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _priceController.dispose();
     super.dispose();
+  }
+
+  int? get _price =>
+      int.tryParse(_priceController.text.replaceAll(',', '').trim());
+
+  void _review() {
+    final name = _nameController.text.trim();
+    final price = _price;
+    if (name.isEmpty ||
+        name.length > 120 ||
+        _selectedSiteId == null ||
+        price == null ||
+        price < 0 ||
+        price > 100000000) {
+      setState(() => _errorKey = 'planDetailsRequired');
+      return;
+    }
+    setState(() {
+      final payload = jsonEncode([
+        name,
+        _selectedSiteId,
+        price,
+        _durationHours,
+      ]);
+      if (_reviewedPayload != payload) {
+        _idempotencyKey = _newKey();
+        _reviewedPayload = payload;
+      }
+      _errorKey = null;
+      _step = 'review';
+    });
+  }
+
+  Future<void> _publish() async {
+    if (_isSaving || _step != 'review') return;
+    final siteId = _selectedSiteId;
+    final price = _price;
+    if (siteId == null || price == null) {
+      setState(() => _errorKey = 'planDetailsRequired');
+      return;
+    }
+    final name = _nameController.text.trim();
+    setState(() {
+      _isSaving = true;
+      _errorKey = null;
+    });
+    try {
+      final created = await context.read<WifiPlanRepository>().createPlan(
+        siteId: siteId,
+        name: name,
+        priceAmount: price,
+        durationSeconds: _durationHours * 3600,
+        enabled: true,
+        idempotencyKey: _idempotencyKey,
+      );
+      if (created.planId.isEmpty ||
+          created.siteId != siteId ||
+          created.name != name ||
+          created.priceAmount != price ||
+          created.durationSeconds != _durationHours * 3600 ||
+          !created.enabled) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      if (mounted) {
+        setState(() {
+          _createdPlan = created;
+          _step = 'published';
+        });
+      }
+    } on OwnerRepositoryException catch (error) {
+      if (mounted) setState(() => _errorKey = error.messageKey);
+    } catch (_) {
+      if (mounted) setState(() => _errorKey = 'apiRequestFailed');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  void _back() {
+    if (_isSaving) return;
+    if (_step == 'review') {
+      setState(() {
+        _step = 'edit';
+        _errorKey = null;
+      });
+    } else {
+      Navigator.of(context).pop(_createdPlan != null);
+    }
+  }
+
+  void _selectTab(int index) {
+    if (_isSaving) return;
+    final app = context.read<AppController>();
+    Navigator.of(context).pop(_createdPlan != null);
+    app.requestTab(index);
   }
 
   @override
@@ -28,124 +157,249 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
     final theme = Theme.of(context);
     final isReview = _step == 'review';
     final isPublished = _step == 'published';
+    final siteName =
+        _createdPlan?.siteName ??
+        _selectedSiteName ??
+        strings.text('locationNotReported');
     return Scaffold(
       appBar: OwnerAppBar(
-        title: isPublished
-            ? strings.text('planPublished')
-            : isReview
-            ? strings.text('reviewWifiPlan')
-            : strings.text('createPlan'),
+        title: strings.text(
+          isPublished
+              ? 'planPublished'
+              : isReview
+              ? 'reviewWifiPlan'
+              : 'createPlan',
+        ),
+        leading: BackButton(onPressed: _back),
+        showDivider: true,
+      ),
+      bottomNavigationBar: OwnerBottomNavigation(
+        selectedIndex: 2,
+        hasAccess: context.watch<AppController>().hasSubscriptionAccess,
+        onDestinationSelected: _selectTab,
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: ListView(
+                  padding: EdgeInsets.zero,
                   children: isPublished
                       ? [
-                          Text(
-                            '${strings.text('siteMikocheni')} · ${_nameController.text}',
+                          Text(siteName, style: theme.textTheme.bodySmall),
+                          const SizedBox(height: 18),
+                          NoticeCard(
+                            title: _createdPlan!.name,
+                            message: strings.text('planNowAvailable'),
+                            color: context.ownerColors.success,
+                            surface: context.ownerColors.successSurface,
+                            icon: null,
+                            showAccentBar: true,
                           ),
-                          const SizedBox(height: 12),
-                          Text(strings.text('planNowAvailable')),
                         ]
                       : isReview
                       ? [
                           Text(
-                            '${strings.text('siteMikocheni')} · ${strings.text('voucherOrOnlinePayment')}',
+                            strings.text('newPlanNotPublished'),
+                            style: theme.textTheme.bodySmall,
                           ),
                           const SizedBox(height: 18),
-                          Text(
-                            _nameController.text,
-                            style: theme.textTheme.titleLarge,
+                          _PlanReviewCard(
+                            title: _nameController.text.trim(),
+                            detail:
+                                '$siteName · ${strings.text('voucherOnlinePaymentForm')}',
                           ),
                           const SizedBox(height: 12),
-                          Text('${strings.text('guestPrice')} · TZS 3,000'),
-                          const SizedBox(height: 10),
-                          Text(strings.text('startsOnFirstSignIn')),
-                          const SizedBox(height: 16),
-                          Text(strings.text('expiryNeverPauses')),
+                          _PlanReviewCard(
+                            title:
+                                '${strings.text('guestPrice')} · TZS ${_priceController.text.trim()}',
+                            detail: strings.text('startsOnFirstSignIn'),
+                          ),
                         ]
                       : [
                           Text(
                             strings.text('setGuestPassRules'),
-                            style: theme.textTheme.bodyMedium,
+                            style: theme.textTheme.bodySmall,
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 22),
                           Text(
                             strings.text('planName'),
                             style: theme.textTheme.labelLarge,
                           ),
-                          const SizedBox(height: 7),
-                          TextField(controller: _nameController),
-                          const SizedBox(height: 15),
+                          const SizedBox(height: 6),
+                          TextField(
+                            controller: _nameController,
+                            maxLength: 120,
+                            decoration: const InputDecoration(counterText: ''),
+                          ),
+                          const SizedBox(height: 12),
                           Text(
                             strings.text('durationAndSites'),
                             style: theme.textTheme.labelLarge,
                           ),
-                          const SizedBox(height: 7),
-                          Card(
-                            child: ListTile(
-                              title: Text('24 ${strings.text('hours')}'),
-                              subtitle: Text(strings.text('siteMikocheni')),
-                            ),
+                          const SizedBox(height: 6),
+                          FutureBuilder<List<OwnerSite>>(
+                            future: _sites,
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState !=
+                                  ConnectionState.done) {
+                                return const LinearProgressIndicator();
+                              }
+                              if (snapshot.hasError) {
+                                final error = snapshot.error;
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      strings.text(
+                                        error is OwnerRepositoryException
+                                            ? error.messageKey
+                                            : 'apiRequestFailed',
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => setState(_loadSites),
+                                      child: Text(strings.text('retry')),
+                                    ),
+                                  ],
+                                );
+                              }
+                              final sites =
+                                  snapshot.data ?? const <OwnerSite>[];
+                              if (sites.isEmpty) {
+                                return Text(strings.text('noLocationsYet'));
+                              }
+                              final selected =
+                                  sites.any(
+                                    (site) => site.siteId == _selectedSiteId,
+                                  )
+                                  ? sites.firstWhere(
+                                      (site) => site.siteId == _selectedSiteId,
+                                    )
+                                  : sites.first;
+                              _selectedSiteId = selected.siteId;
+                              _selectedSiteName = selected.name;
+                              return DropdownButtonFormField<String>(
+                                isExpanded: true,
+                                initialValue:
+                                    '${selected.siteId}|$_durationHours',
+                                items: [
+                                  for (final site in sites)
+                                    for (final hours in const [12, 24, 48, 72])
+                                      DropdownMenuItem(
+                                        value: '${site.siteId}|$hours',
+                                        child: Text(
+                                          '$hours ${strings.text('hours')} · ${site.name}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                ],
+                                onChanged: (value) {
+                                  if (value == null) return;
+                                  final pieces = value.split('|');
+                                  final site = sites.firstWhere(
+                                    (item) => item.siteId == pieces.first,
+                                  );
+                                  setState(() {
+                                    _selectedSiteId = site.siteId;
+                                    _selectedSiteName = site.name;
+                                    _durationHours = int.parse(pieces.last);
+                                  });
+                                },
+                              );
+                            },
                           ),
-                          const SizedBox(height: 15),
+                          const SizedBox(height: 12),
                           Text(
                             strings.text('channelsAndPricing'),
                             style: theme.textTheme.labelLarge,
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            '${strings.text('voucherOrOnlinePayment')} · TZS 3,000',
+                          TextField(
+                            controller: _priceController,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              prefixText:
+                                  '${strings.text('voucherOnlinePaymentForm')} · TZS ',
+                            ),
                           ),
-                          const SizedBox(height: 15),
-                          Text(
-                            strings.text('expiryRule'),
-                            style: theme.textTheme.labelLarge,
+                          const SizedBox(height: 12),
+                          _PlanReviewCard(
+                            title: strings.text('expiryRule'),
+                            detail:
+                                '${strings.text('startsOnFirstSignIn')} ${strings.text('expiryNeverPauses')}',
                           ),
-                          Text(strings.text('expiryNeverPauses')),
                         ],
                 ),
               ),
-              const Divider(),
+              const Divider(height: 17),
+              if (_errorKey case final error?) ...[
+                Text(
+                  strings.text(error),
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+                const SizedBox(height: 8),
+              ],
               PrimaryButton(
-                label: isPublished
-                    ? strings.text('viewWifiPlan')
-                    : isReview
-                    ? strings.text('publishPlan')
-                    : strings.text('previewAndPublish'),
-                onPressed: () => setState(
-                  () => _step = isPublished
-                      ? 'edit'
+                label: strings.text(
+                  isPublished
+                      ? 'viewWifiPlan'
                       : isReview
-                      ? 'published'
-                      : 'review',
+                      ? 'publishPlan'
+                      : 'previewAndPublish',
                 ),
+                onPressed: isPublished
+                    ? () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              WiFiPlanDetailPage(planId: _createdPlan!.planId),
+                        ),
+                      )
+                    : isReview
+                    ? _publish
+                    : _review,
+                isLoading: _isSaving,
               ),
-              if (!isPublished)
-                Center(
-                  child: TextButton(
-                    onPressed: () =>
-                        setState(() => _step = isReview ? 'edit' : 'edit'),
-                    child: Text(
-                      strings.text(isReview ? 'backToEdit' : 'backToPlans'),
-                    ),
+              if (isReview || isPublished) ...[
+                const SizedBox(height: 5),
+                SecondaryTextButton(
+                  label: strings.text(
+                    isReview ? 'backToEdit' : 'backToPlansShort',
                   ),
+                  foregroundColor: context.ownerColors.accent,
+                  onPressed: _isSaving ? null : _back,
                 ),
-              if (isPublished)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: NoticeCard(
-                    title: strings.text('planPublished'),
-                    message: strings.text('planNowAvailable'),
-                    color: theme.colorScheme.primary,
-                    surface: theme.colorScheme.surfaceContainerHighest,
-                  ),
-                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanReviewCard extends StatelessWidget {
+  const _PlanReviewCard({required this.title, required this.detail});
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: double.infinity,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: theme.textTheme.titleSmall),
+              const SizedBox(height: 3),
+              Text(detail, style: theme.textTheme.bodySmall),
             ],
           ),
         ),

@@ -10,6 +10,7 @@ class NoticeCard extends StatelessWidget {
     this.icon = Icons.info_outline_rounded,
     this.showAccentBar = false,
     this.borderColor,
+    this.padding = const EdgeInsets.all(14),
   });
 
   final String title;
@@ -19,6 +20,7 @@ class NoticeCard extends StatelessWidget {
   final IconData? icon;
   final bool showAccentBar;
   final Color? borderColor;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +31,7 @@ class NoticeCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(15),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
-      padding: const EdgeInsets.all(14),
+      padding: padding,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

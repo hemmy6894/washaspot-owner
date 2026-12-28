@@ -1,27 +1,79 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
+import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
 
 class InviteAgentPage extends StatefulWidget {
   const InviteAgentPage({super.key});
-
   @override
   State<InviteAgentPage> createState() => _InviteAgentPageState();
 }
 
 class _InviteAgentPageState extends State<InviteAgentPage> {
-  final _emailController = TextEditingController(text: 'agent@example.test');
+  final _emailController = TextEditingController();
+  late Future<List<OwnerSite>> _sites;
+  final Set<String> _selectedSites = {};
   bool _sent = false;
-  bool _mikocheniSelected = true;
-  bool _sinzaSelected = false;
+  bool _busy = false;
+  String? _error;
+  String? _idempotencyKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _sites = context.read<SiteRepository>().fetchSites();
+  }
 
   @override
   void dispose() {
     _emailController.dispose();
     super.dispose();
+  }
+
+  Future<void> _send() async {
+    final email = _emailController.text.trim();
+    if (!email.contains('@') || _selectedSites.isEmpty) {
+      setState(() => _error = AppStrings.of(context).text('agentFormInvalid'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final agent = await context.read<AgentRepository>().createAgent(
+        name: email.split('@').first,
+        email: email,
+        siteIds: _selectedSites.toList(),
+        voucherBatchIds: const [],
+        idempotencyKey: _idempotencyKey ??=
+            'agent-${DateTime.now().microsecondsSinceEpoch}',
+      );
+      if (mounted) {
+        setState(() {
+          _sent = agent.invitationStatus == 'PENDING_ACCEPTANCE';
+          if (_sent) {
+            _idempotencyKey = null;
+          }
+        });
+      }
+    } on OwnerRepositoryException catch (error) {
+      if (mounted) {
+        setState(() => _error = AppStrings.of(context).text(error.messageKey));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = AppStrings.of(context).text('agentsLoadFailed'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -49,7 +101,7 @@ class _InviteAgentPageState extends State<InviteAgentPage> {
                     : ListView(
                         children: [
                           Text(
-                            strings.text('businessSubscription'),
+                            strings.businessSubscriptionLabel(context),
                             style: theme.textTheme.bodySmall,
                           ),
                           const SizedBox(height: 17),
@@ -61,26 +113,44 @@ class _InviteAgentPageState extends State<InviteAgentPage> {
                           TextField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
+                            onChanged: (_) => _idempotencyKey = null,
                           ),
                           const SizedBox(height: 16),
                           Text(
                             strings.text('siteAccess'),
                             style: theme.textTheme.labelLarge,
                           ),
-                          CheckboxListTile(
-                            value: _mikocheniSelected,
-                            onChanged: (value) => setState(
-                              () => _mikocheniSelected = value ?? false,
-                            ),
-                            title: Text(strings.text('siteMikocheni')),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          CheckboxListTile(
-                            value: _sinzaSelected,
-                            onChanged: (value) =>
-                                setState(() => _sinzaSelected = value ?? false),
-                            title: Text(strings.text('siteSinza')),
-                            contentPadding: EdgeInsets.zero,
+                          FutureBuilder<List<OwnerSite>>(
+                            future: _sites,
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState !=
+                                  ConnectionState.done) {
+                                return const LinearProgressIndicator();
+                              }
+                              if (snapshot.hasError) {
+                                return Text(strings.text('agentsLoadFailed'));
+                              }
+                              return Column(
+                                children: [
+                                  for (final site in snapshot.data ?? const [])
+                                    CheckboxListTile(
+                                      value: _selectedSites.contains(
+                                        site.siteId,
+                                      ),
+                                      onChanged: (value) => setState(() {
+                                        _idempotencyKey = null;
+                                        if (value == true) {
+                                          _selectedSites.add(site.siteId);
+                                        } else {
+                                          _selectedSites.remove(site.siteId);
+                                        }
+                                      }),
+                                      title: Text(site.name),
+                                      contentPadding: EdgeInsets.zero,
+                                    ),
+                                ],
+                              );
+                            },
                           ),
                           const SizedBox(height: 10),
                           Text(
@@ -93,22 +163,31 @@ class _InviteAgentPageState extends State<InviteAgentPage> {
                               title: Text(strings.text('salesAgentRole')),
                             ),
                           ),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(
+                                _error!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.error,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
               ),
               const Divider(),
               PrimaryButton(
-                label: _sent
+                label: _busy
+                    ? strings.text('loading')
+                    : _sent
                     ? strings.text('viewAgents')
                     : strings.text('sendInvitation'),
-                onPressed: () {
-                  if (_sent) {
-                    Navigator.of(context).pop();
-                  } else if (_emailController.text.trim().isNotEmpty &&
-                      (_mikocheniSelected || _sinzaSelected)) {
-                    setState(() => _sent = true);
-                  }
-                },
+                onPressed: _busy
+                    ? null
+                    : _sent
+                    ? () => Navigator.of(context).pop()
+                    : _send,
               ),
               Center(
                 child: SecondaryTextButton(

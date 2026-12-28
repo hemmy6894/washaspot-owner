@@ -1,62 +1,115 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
-import '../../../shared/widgets/notice_card.dart';
+import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/primary_button.dart';
 
 class AgentDetailPage extends StatefulWidget {
-  const AgentDetailPage({super.key});
-
+  const AgentDetailPage({super.key, required this.agentId});
+  final String agentId;
   @override
   State<AgentDetailPage> createState() => _AgentDetailPageState();
 }
 
 class _AgentDetailPageState extends State<AgentDetailPage> {
-  String _site = 'Mikocheni';
-  String _batch = 'Weekday batch';
-  bool _suspended = false;
+  late Future<OwnerAgent> _agent;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() =>
+      _agent = context.read<AgentRepository>().fetchAgent(widget.agentId);
 
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: OwnerAppBar(title: strings.text('agentOne')),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('$_site · ${_suspended ? strings.text('accessSuspended') : strings.text('activeStatus')}', style: theme.textTheme.bodySmall),
-              const SizedBox(height: 17),
-              _AssignmentCard(title: strings.text('siteAssignment'), value: _site),
-              _AssignmentCard(title: strings.text('voucherAssignment'), value: _batch),
-              if (_suspended) ...[
-                const SizedBox(height: 10),
-                NoticeCard(title: strings.text('accessSuspended'), message: strings.text('salesRecordsRemainAuditable'), color: context.ownerColors.warning, surface: context.ownerColors.warningSurface),
-              ],
-              const Spacer(),
-              PrimaryButton(label: strings.text('reviewAssignments'), onPressed: () => _editAssignments(context, strings)),
-              const SizedBox(height: 7),
-              OutlinedButton(
-                onPressed: _suspended ? null : () => _reviewSuspension(context, strings),
-                child: Text(strings.text(_suspended ? 'accessSuspended' : 'reviewSuspension')),
-              ),
-              Center(child: TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(strings.text('backToSales')))),
-            ],
+          child: FutureBuilder<OwnerAgent>(
+            future: _agent,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError || snapshot.data == null) {
+                return Center(child: Text(strings.text('agentsLoadFailed')));
+              }
+              final agent = snapshot.data!;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${agent.email ?? ''} · ${agent.status}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 17),
+                  Card(
+                    child: ListTile(
+                      title: Text(strings.text('siteAssignment')),
+                      subtitle: Text(
+                        agent.siteIds.isEmpty
+                            ? strings.text('noAssignedSites')
+                            : agent.siteIds.join(', '),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    child: ListTile(
+                      title: Text(strings.text('voucherAssignment')),
+                      subtitle: Text(
+                        agent.voucherBatchIds.isEmpty
+                            ? strings.text('noAssignedBatches')
+                            : agent.voucherBatchIds.join(', '),
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  PrimaryButton(
+                    label: strings.text('reviewAssignments'),
+                    onPressed: () => _editAssignments(agent, strings),
+                  ),
+                  const SizedBox(height: 7),
+                  OutlinedButton(
+                    onPressed: () => _changeStatus(agent, strings),
+                    child: Text(
+                      strings.text(
+                        agent.status == 'ACTIVE'
+                            ? 'suspendAgent'
+                            : 'resumeAgent',
+                      ),
+                    ),
+                  ),
+                  Center(
+                    child: TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: Text(strings.text('backToSales')),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  void _editAssignments(BuildContext context, AppStrings strings) {
-    var selectedSite = _site;
-    var selectedBatch = _batch;
-    showModalBottomSheet<void>(
+  Future<void> _editAssignments(OwnerAgent agent, AppStrings strings) async {
+    final siteRepository = context.read<SiteRepository>();
+    final voucherRepository = context.read<VoucherRepository>();
+    final sites = await siteRepository.fetchSites();
+    final batches = await voucherRepository.fetchVoucherBatches();
+    if (!mounted) return;
+    final selected = Set<String>.from(agent.siteIds);
+    final selectedBatches = Set<String>.from(agent.voucherBatchIds);
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -68,16 +121,75 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(strings.text('reviewAgentAssignments'), style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 14),
-                Text(strings.text('assignedLocations')),
-                DropdownButtonFormField<String>(initialValue: selectedSite, isExpanded: true, items: [DropdownMenuItem(value: 'Mikocheni', child: Text(strings.text('siteMikocheni'))), DropdownMenuItem(value: 'Sinza', child: Text(strings.text('siteSinza')))], onChanged: (value) { if (value != null) setSheetState(() => selectedSite = value); }),
-                const SizedBox(height: 12),
-                Text(strings.text('assignedVoucherBatches')),
-                DropdownButtonFormField<String>(initialValue: selectedBatch, isExpanded: true, items: [DropdownMenuItem(value: 'Weekday batch', child: Text(strings.text('weekdayBatch')))], onChanged: (value) { if (value != null) setSheetState(() => selectedBatch = value); }),
-                const SizedBox(height: 14),
-                PrimaryButton(label: strings.text('saveAssignments'), onPressed: () { setState(() { _site = selectedSite; _batch = selectedBatch; }); Navigator.of(sheetContext).pop(); }),
-                Center(child: TextButton(onPressed: () => Navigator.of(sheetContext).pop(), child: Text(strings.text('keepCurrentAssignments')))),
+                Text(
+                  strings.text('reviewAgentAssignments'),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                for (final site in sites)
+                  CheckboxListTile(
+                    value: selected.contains(site.siteId),
+                    title: Text(site.name),
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (value) => setSheetState(() {
+                      if (value == true) {
+                        selected.add(site.siteId);
+                      } else {
+                        selected.remove(site.siteId);
+                      }
+                    }),
+                  ),
+                Text(
+                  strings.text('voucherAssignment'),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                for (final batch in batches)
+                  CheckboxListTile(
+                    value: selectedBatches.contains(batch.batchId),
+                    title: Text(batch.batchId),
+                    subtitle: Text(batch.status),
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (value) => setSheetState(() {
+                      if (value == true) {
+                        selectedBatches.add(batch.batchId);
+                      } else {
+                        selectedBatches.remove(batch.batchId);
+                      }
+                    }),
+                  ),
+                PrimaryButton(
+                  label: strings.text('saveAssignments'),
+                  onPressed: () async {
+                    try {
+                      await context.read<AgentRepository>().updateAgent(
+                        agentId: agent.agentId,
+                        siteIds: selected.toList(),
+                        voucherBatchIds: selectedBatches.toList(),
+                      );
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                      if (mounted) {
+                        setState(() {
+                          _load();
+                        });
+                      }
+                    } catch (_) {
+                      if (sheetContext.mounted) {
+                        ScaffoldMessenger.of(sheetContext).showSnackBar(
+                          SnackBar(
+                            content: Text(strings.text('agentsLoadFailed')),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+                Center(
+                  child: TextButton(
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    child: Text(strings.text('keepCurrentAssignments')),
+                  ),
+                ),
               ],
             ),
           ),
@@ -86,38 +198,42 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
     );
   }
 
-  void _reviewSuspension(BuildContext context, AppStrings strings) {
-    showModalBottomSheet<void>(
+  Future<void> _changeStatus(OwnerAgent agent, AppStrings strings) async {
+    final nextStatus = agent.status == 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    final confirmed = await showDialog<bool>(
       context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(strings.text('suspendAgentQuestion'), style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 5),
-              Text('${strings.text('agentOne')} · ${strings.text('siteMikocheni')}'),
-              const SizedBox(height: 12),
-              NoticeCard(title: strings.text('agentLosesAccess'), message: strings.text('salesRecordsRemainAuditable'), color: context.ownerColors.warning, surface: context.ownerColors.warningSurface),
-              const SizedBox(height: 12),
-              PrimaryButton(label: strings.text('confirmSuspension'), onPressed: () { setState(() => _suspended = true); Navigator.of(sheetContext).pop(); }),
-              Center(child: TextButton(onPressed: () => Navigator.of(sheetContext).pop(), child: Text(strings.text('keepAccess')))),
-            ],
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          strings.text(
+            nextStatus == 'INACTIVE' ? 'suspendAgent' : 'resumeAgent',
           ),
         ),
+        content: Text(strings.text('agentStatusChangeHint')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(strings.text('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(strings.text('confirm')),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<AgentRepository>().updateAgent(
+        agentId: agent.agentId,
+        status: nextStatus,
+      );
+      if (mounted) setState(_load);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.text('agentsLoadFailed'))),
+        );
+      }
+    }
   }
-}
-
-class _AssignmentCard extends StatelessWidget {
-  const _AssignmentCard({required this.title, required this.value});
-  final String title;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Card(child: ListTile(title: Text(title), subtitle: Text(value)));
 }

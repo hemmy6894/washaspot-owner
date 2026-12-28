@@ -1,22 +1,27 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
+import '../../../core/data/owner_repositories.dart';
+import '../../../shared/widgets/notice_card.dart';
 import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
-import 'reset_password_page.dart';
 
 class RequestPasswordResetPage extends StatefulWidget {
   const RequestPasswordResetPage({super.key});
 
   @override
-  State<RequestPasswordResetPage> createState() => _RequestPasswordResetPageState();
+  State<RequestPasswordResetPage> createState() =>
+      _RequestPasswordResetPageState();
 }
 
 class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'you@example.test');
+  final _emailController = TextEditingController();
   bool _linkSent = false;
+  bool _isLoading = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -24,9 +29,21 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
     super.dispose();
   }
 
-  void _submit() {
-    if (_formKey.currentState?.validate() ?? false) {
-      setState(() => _linkSent = true);
+  Future<void> _submit() async {
+    if (_isLoading || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      await context.read<AuthRepository>().requestPasswordRecovery(
+        email: _emailController.text.trim(),
+      );
+      if (mounted) setState(() => _linkSent = true);
+    } on OwnerRepositoryException catch (error) {
+      if (mounted) setState(() => _error = error.messageKey);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -37,14 +54,16 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
 
     return Scaffold(
       appBar: OwnerAppBar(
-        title: _linkSent ? strings.text('checkInbox') : strings.text('forgotPasswordTitle'),
+        title: _linkSent
+            ? strings.text('checkInbox')
+            : strings.text('forgotPasswordTitle'),
       ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -54,17 +73,21 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(strings.text('passwordRecovery'), style: theme.textTheme.titleLarge),
-                                const SizedBox(height: 10),
-                                Text(strings.text('resetLinkSentDetail'), style: theme.textTheme.bodyMedium),
-                                const SizedBox(height: 24),
-                                FilledButton.tonalIcon(
-                                  onPressed: () => Navigator.of(context).push<void>(
-                                    MaterialPageRoute<void>(builder: (_) => const ResetPasswordPage()),
-                                  ),
-                                  icon: const Icon(Icons.open_in_new_rounded),
-                                  label: Text(strings.text('openResetLinkPreview')),
+                                Text(
+                                  strings.text('passwordRecovery'),
+                                  style: theme.textTheme.bodyMedium,
                                 ),
+                                const SizedBox(height: 22),
+                                NoticeCard(
+                                  title: strings.text('checkForResetLink'),
+                                  message: strings.text('resetLinkSentDetail'),
+                                  color: theme.colorScheme.onSurface,
+                                  surface: theme.colorScheme.surface,
+                                  borderColor: theme.colorScheme.outline,
+                                  icon: null,
+                                  padding: const EdgeInsets.all(12),
+                                ),
+                                const SizedBox(height: 24),
                               ],
                             )
                           : Form(
@@ -73,15 +96,30 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const SizedBox(height: 10),
-                                  Text(strings.text('resetDescription'), style: theme.textTheme.bodyMedium),
+                                  Text(
+                                    strings.text('resetDescription'),
+                                    style: theme.textTheme.bodySmall,
+                                  ),
                                   const SizedBox(height: 26),
-                                  Text(strings.text('email'), style: theme.textTheme.labelLarge),
+                                  Text(
+                                    strings.text('email'),
+                                    style: theme.textTheme.labelLarge,
+                                  ),
                                   const SizedBox(height: 8),
                                   TextFormField(
                                     controller: _emailController,
                                     keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.done,
                                     autofillHints: const [AutofillHints.email],
-                                    validator: (value) => value != null && value.contains('@')
+                                    onFieldSubmitted: (_) => _submit(),
+                                    decoration: InputDecoration(
+                                      hintText: strings.text('resetEmailHint'),
+                                    ),
+                                    validator: (value) =>
+                                        value != null &&
+                                            RegExp(
+                                              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                            ).hasMatch(value.trim())
                                         ? null
                                         : strings.text('invalidEmail'),
                                   ),
@@ -92,19 +130,37 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
                   ),
                   const Divider(),
                   const SizedBox(height: 8),
-                  if (_linkSent)
-                    SecondaryTextButton(
-                      label: strings.text('requestNewLink'),
-                      onPressed: () => setState(() => _linkSent = false),
-                    )
-                  else
-                    PrimaryButton(label: strings.text('sendResetLink'), onPressed: _submit),
-                  Center(
-                    child: SecondaryTextButton(
+                  if (_error != null) ...[
+                    Text(
+                      strings.text(_error!),
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_linkSent) ...[
+                    PrimaryButton(
                       label: strings.text('backToSignIn'),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
-                  ),
+                    Center(
+                      child: SecondaryTextButton(
+                        label: strings.text('requestNewLink'),
+                        onPressed: () => setState(() => _linkSent = false),
+                      ),
+                    ),
+                  ] else ...[
+                    PrimaryButton(
+                      label: strings.text('sendResetLink'),
+                      onPressed: _submit,
+                      isLoading: _isLoading,
+                    ),
+                    Center(
+                      child: SecondaryTextButton(
+                        label: strings.text('backToSignIn'),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

@@ -1,60 +1,213 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
+import '../../../app/washaspot_theme.dart';
+import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/brand_header.dart';
 import '../../../shared/widgets/primary_button.dart';
+import '../../../shared/widgets/secondary_text_button.dart';
+import '../plan_display.dart';
 import 'bandwidth_profile_page.dart';
 import 'create_wifi_plan_page.dart';
-import 'voucher_batches_page.dart';
 import 'wifi_plan_detail_page.dart';
+import 'voucher_batches_page.dart';
 
-class WiFiPlansPage extends StatelessWidget {
+class WiFiPlansPage extends StatefulWidget {
   const WiFiPlansPage({super.key});
+
+  @override
+  State<WiFiPlansPage> createState() => _WiFiPlansPageState();
+}
+
+class _WiFiPlansPageState extends State<WiFiPlansPage> {
+  late Future<List<OwnerWifiPlan>> _plans;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlans();
+  }
+
+  void _loadPlans() {
+    _plans = context.read<WifiPlanRepository>().fetchPlans();
+  }
+
+  Future<void> _createPlan() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const CreateWiFiPlanPage()),
+    );
+    if (created == true && mounted) setState(_loadPlans);
+  }
 
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
+    final initials = context.watch<AppController>().owner?.initials ?? '';
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
-        children: [
-          const BrandHeader(),
-          const SizedBox(height: 20),
-          Text(strings.text('plans'), style: theme.textTheme.headlineMedium),
-          const SizedBox(height: 4),
-          Text(strings.text('customerPassesNotOwnerSubscription'), style: theme.textTheme.bodySmall),
-          const SizedBox(height: 16),
-          _PlanTile(title: strings.text('twelveHourPass'), subtitle: '${strings.text('voucher')} · ${strings.text('standardBandwidth')}', onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const WiFiPlanDetailPage(planName: '12-hour Wi-Fi', duration: '12 hours', price: 'TZS 2,000')))),
-          _PlanTile(title: strings.text('twentyFourHourPass'), subtitle: '${strings.text('voucherOrOnlinePayment')} · ${strings.text('standardBandwidth')}', onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const WiFiPlanDetailPage(planName: '24-hour Wi-Fi', duration: '24 hours', price: 'TZS 3,000')))),
-          const SizedBox(height: 12),
-          PrimaryButton(label: strings.text('createPlan'), icon: Icons.add_rounded, onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CreateWiFiPlanPage()))),
-          const SizedBox(height: 6),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const BandwidthProfilePage())),
-            icon: const Icon(Icons.speed_rounded),
-            label: Text(strings.text('manageBandwidthProfiles')),
-          ),
-          const SizedBox(height: 6),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const VoucherBatchesPage())),
-            icon: const Icon(Icons.confirmation_number_outlined),
-            label: Text(strings.text('voucherBatches')),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            BrandHeader(
+              trailing: CircleAvatar(
+                radius: 19,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                child: Text(
+                  initials,
+                  style: TextStyle(color: context.ownerColors.accent),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              strings.text('wifiPlansTitle'),
+              style: theme.textTheme.headlineMedium,
+            ),
+            const SizedBox(height: 3),
+            Text(
+              strings.text('customerPassesNotOwnerSubscription'),
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 26),
+            Expanded(
+              child: FutureBuilder<List<OwnerWifiPlan>>(
+                future: _plans,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    final error = snapshot.error;
+                    final message = error is OwnerRepositoryException
+                        ? strings.text(error.messageKey)
+                        : strings.text('apiRequestFailed');
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Card(child: ListTile(title: Text(message))),
+                        TextButton(
+                          onPressed: () => setState(_loadPlans),
+                          child: Text(strings.text('retry')),
+                        ),
+                      ],
+                    );
+                  }
+                  final plans = snapshot.data ?? const <OwnerWifiPlan>[];
+                  if (plans.isEmpty) {
+                    return Card(
+                      child: ListTile(title: Text(strings.text('noPlansYet'))),
+                    );
+                  }
+                  return ListView(
+                    padding: EdgeInsets.zero,
+                    children: [
+                      Card(
+                        child: Column(
+                          children: [
+                            for (
+                              var index = 0;
+                              index < plans.length;
+                              index++
+                            ) ...[
+                              if (index > 0)
+                                const Divider(
+                                  height: 1,
+                                  indent: 16,
+                                  endIndent: 16,
+                                ),
+                              _PlanRow(
+                                plan: plans[index],
+                                strings: strings,
+                                onTap: () => Navigator.of(context).push<void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => WiFiPlanDetailPage(
+                                      planId: plans[index].planId,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+            const Divider(height: 17),
+            PrimaryButton(
+              label: strings.text('createPlan'),
+              onPressed: _createPlan,
+            ),
+            const SizedBox(height: 5),
+            SecondaryTextButton(
+              label: strings.text('manageBandwidthProfiles'),
+              foregroundColor: context.ownerColors.accent,
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const BandwidthProfilePage(),
+                ),
+              ),
+            ),
+            SecondaryTextButton(
+              label: strings.text('voucherBatches'),
+              foregroundColor: context.ownerColors.accent,
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => const VoucherBatchesPage(),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _PlanTile extends StatelessWidget {
-  const _PlanTile({required this.title, required this.subtitle, required this.onTap});
-  final String title;
-  final String subtitle;
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({
+    required this.plan,
+    required this.strings,
+    required this.onTap,
+  });
+
+  final OwnerWifiPlan plan;
+  final AppStrings strings;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-        child: ListTile(leading: const Icon(Icons.wifi_rounded), title: Text(title), subtitle: Text(subtitle), trailing: const Icon(Icons.chevron_right_rounded), onTap: onTap),
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(plan.name, style: theme.textTheme.titleSmall),
+                  const SizedBox(height: 3),
+                  Text(
+                    planAvailabilityLabel(strings, plan),
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, size: 20),
+          ],
+        ),
+      ),
+    );
+  }
 }
