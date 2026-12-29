@@ -433,6 +433,74 @@ void main() {
   });
 
   test(
+    'direct login confirms the selected owner and clears a rejected token',
+    () async {
+      var rejected = false;
+      final api = OwnerApiClient(
+        baseUrl: 'https://api.test',
+        client: MockClient((request) async {
+          if (request.url.path == '/api/v1/owner/auth/sign-in') {
+            expect(jsonDecode(request.body)['owner_id'], 'second');
+            expect(request.headers.containsKey('authorization'), isFalse);
+            return http.Response(
+              jsonEncode({
+                'access_token': 'session-test',
+                'token_type': 'Bearer',
+              }),
+              200,
+            );
+          }
+          expect(request.url.path, '/api/v1/owner/me');
+          expect(request.headers['authorization'], 'Bearer session-test');
+          if (rejected) return http.Response('{}', 401);
+          return http.Response(
+            jsonEncode({
+              'owner_id': 'second',
+              'business_name': 'Second shop',
+              'email': 'owner@example.test',
+            }),
+            200,
+          );
+        }),
+      );
+      final repo = ApiOwnerRepository(api);
+      Future<SignInResult> login() => repo.startSignIn(
+        email: 'owner@example.test',
+        password: 'provided-by-test',
+        ownerId: 'second',
+      );
+      expect(((await login()) as SignedIn).profile.ownerId, 'second');
+      expect(await api.readAccessToken(), 'session-test');
+      rejected = true;
+      await expectLater(login(), throwsA(isA<OwnerRepositoryException>()));
+      expect(await api.readAccessToken(), isNull);
+    },
+  );
+
+  test('ambiguous login responses never create a session', () async {
+    final api = OwnerApiClient(
+      baseUrl: 'https://api.test',
+      client: MockClient(
+        (request) async => http.Response(
+          jsonEncode({
+            'challenge_id': 'pending',
+            'access_token': 'unexpected',
+            'token_type': 'Bearer',
+          }),
+          202,
+        ),
+      ),
+    );
+    await expectLater(
+      ApiOwnerRepository(
+        api,
+      ).startSignIn(email: 'owner@example.test', password: 'provided-by-test'),
+      throwsA(isA<OwnerRepositoryException>()),
+    );
+    expect(await api.readAccessToken(), isNull);
+  });
+
+  test(
     'MFA verifies, loads current owner, reads Dashboard, and signs out',
     () async {
       final requests = <http.Request>[];
@@ -527,10 +595,11 @@ void main() {
         OwnerApiClient(baseUrl: 'https://api.test', client: client),
       );
 
-      final challenge = await repository.startSignIn(
+      final result = await repository.startSignIn(
         email: 'owner@example.test',
         password: 'provided-by-test',
       );
+      final challenge = result as SignInChallenge;
       expect(challenge.challengeId, 'challenge-001');
       expect(challenge.resendAfterSeconds, 30);
       expect(requests.first.url.path, '/api/v1/owner/auth/sign-in');

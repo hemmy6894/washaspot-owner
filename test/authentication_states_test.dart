@@ -23,10 +23,10 @@ class _AuthFixture extends FixtureOwnerRepository {
   final requests = <(String, String?)>[];
   final registrationKeys = <String>[];
   int signOuts = 0;
-  final login = Completer<SignInChallenge>();
+  final login = Completer<SignInResult>();
 
   @override
-  Future<SignInChallenge> startSignIn({
+  Future<SignInResult> startSignIn({
     required String email,
     required String password,
     String? ownerId,
@@ -118,6 +118,28 @@ List<MethodCall> _recordNavigation(WidgetTester tester) {
 void main() {
   final fields = find.byType(TextFormField);
   Finder button(String label) => find.widgetWithText(FilledButton, label);
+  testWidgets('direct sign-in loads the owner without asking for a code', (
+    tester,
+  ) async {
+    final repo = _AuthFixture();
+    final app = await _open(tester, repo, const SignInPage());
+    await tester.enterText(fields.first, 'account@example.test');
+    await tester.enterText(fields.last, 'example-password');
+    await tapAuthControl(tester, button('Sign in'));
+    await tester.pump();
+    expect(app.owner, isNull);
+    const owner = OwnerProfile(
+      businessName: 'Test shop',
+      email: 'account@example.test',
+      initials: 'TS',
+    );
+    repo.login.complete(const SignedIn(owner));
+    await tester.pumpAndSettle();
+    expect(app.owner, same(owner));
+    expect(find.text('Verify it’s you'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final language in ['en', 'sw']) {
     for (final dark in [false, true]) {
       testWidgets('compact auth forms and keyboard in $language dark=$dark', (

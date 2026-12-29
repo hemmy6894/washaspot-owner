@@ -15,6 +15,11 @@ import '../auth_scaffold.dart';
 import 'create_business_page.dart';
 import 'request_password_reset_page.dart';
 
+void _completeSignIn(BuildContext context, OwnerProfile profile) {
+  context.read<AppController>().signIn(profile);
+  Navigator.of(context).popUntil((route) => route.isFirst);
+}
+
 class SignInPage extends StatefulWidget {
   const SignInPage({
     super.key,
@@ -56,13 +61,17 @@ class _SignInPageState extends State<SignInPage> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
-    final challenge = await context.read<SignInController>().submit(
+    final result = await context.read<SignInController>().submit(
       _emailController.text.trim(),
       _passwordController.text,
       ownerId: _selectedOwnerId,
     );
-    if (challenge != null && mounted) {
-      setState(() => _challenge = challenge);
+    if (!mounted || result == null) return;
+    switch (result) {
+      case SignedIn(:final profile):
+        _completeSignIn(context, profile);
+      case SignInChallenge():
+        setState(() => _challenge = result);
     }
   }
 
@@ -342,8 +351,7 @@ class _EmailCodeStateState extends State<_EmailCodeState> {
       _codeController.text,
     );
     if (profile != null && mounted) {
-      context.read<AppController>().signIn(profile);
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      _completeSignIn(context, profile);
     }
   }
 

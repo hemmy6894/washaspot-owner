@@ -888,7 +888,17 @@ class RouterVerification {
   final String? kind;
 }
 
-class SignInChallenge {
+sealed class SignInResult {
+  const SignInResult();
+}
+
+final class SignedIn extends SignInResult {
+  const SignedIn(this.profile);
+
+  final OwnerProfile profile;
+}
+
+class SignInChallenge extends SignInResult {
   const SignInChallenge({
     required this.maskedEmail,
     required this.challengeId,
@@ -1041,7 +1051,7 @@ abstract interface class AuthRepository {
 
   Future<void> acceptInvitation({required String token, String? newPassword});
 
-  Future<SignInChallenge> startSignIn({
+  Future<SignInResult> startSignIn({
     required String email,
     required String password,
     String? ownerId,
@@ -2010,7 +2020,7 @@ class FixtureOwnerRepository
   );
 
   @override
-  Future<SignInChallenge> startSignIn({
+  Future<SignInResult> startSignIn({
     required String email,
     required String password,
     String? ownerId,
@@ -4163,7 +4173,7 @@ class ApiOwnerRepository
           },
         },
       );
-      if (result['status'] != 'ACTIVE' || result['mfa_required'] != true) {
+      if (result['status'] != 'ACTIVE' || result['mfa_required'] is! bool) {
         throw const OwnerRepositoryException('invalidApiResponse');
       }
     } on OwnerApiException catch (error) {
@@ -4172,7 +4182,7 @@ class ApiOwnerRepository
   }
 
   @override
-  Future<SignInChallenge> startSignIn({
+  Future<SignInResult> startSignIn({
     required String email,
     required String password,
     String? ownerId,
@@ -4188,6 +4198,13 @@ class ApiOwnerRepository
             'owner_id': ownerId.trim(),
         },
       );
+      if (result.containsKey('access_token')) {
+        if (result.containsKey('challenge_id') ||
+            result['token_type'] != 'Bearer') {
+          throw const OwnerRepositoryException('invalidApiResponse');
+        }
+        return SignedIn(await _startSession(result));
+      }
       return _challenge(result);
     } on OwnerApiException catch (error) {
       throw _mapError(error);
@@ -4219,19 +4236,23 @@ class ApiOwnerRepository
         authenticated: false,
         body: {'challenge_id': challenge.challengeId, 'code': code},
       );
-      final token = result['access_token'];
-      if (token is! String || token.isEmpty) {
-        throw const OwnerRepositoryException('invalidApiResponse');
-      }
-      await _api.saveAccessToken(token);
-      try {
-        return await _getCurrentOwner();
-      } catch (_) {
-        await _api.clearAccessToken();
-        rethrow;
-      }
+      return await _startSession(result);
     } on OwnerApiException catch (error) {
       throw _mapError(error);
+    }
+  }
+
+  Future<OwnerProfile> _startSession(Map<String, Object?> result) async {
+    final token = result['access_token'];
+    if (token is! String || token.trim().isEmpty) {
+      throw const OwnerRepositoryException('invalidApiResponse');
+    }
+    await _api.saveAccessToken(token);
+    try {
+      return await _getCurrentOwner();
+    } catch (_) {
+      await _api.clearAccessToken();
+      rethrow;
     }
   }
 

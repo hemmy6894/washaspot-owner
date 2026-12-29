@@ -11,7 +11,7 @@ class SignInController extends ChangeNotifier {
   List<String> ownerIds = const [];
   Map<String, String> ownerNames = const {};
 
-  Future<SignInChallenge?> submit(
+  Future<SignInResult?> submit(
     String email,
     String password, {
     String? ownerId,
