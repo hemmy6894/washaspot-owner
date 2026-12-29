@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -34,6 +35,11 @@ class OwnerApiClient {
   final http.Client _client;
   final FlutterSecureStorage _secureStorage;
 
+  Future<String?> pendingBatch(String key) => _secureStorage.read(key: key);
+  Future<void> rememberBatch(String key, String value) =>
+      _secureStorage.write(key: key, value: value);
+  Future<void> forgetBatch(String key) => _secureStorage.delete(key: key);
+
   bool get isConfigured => _baseUrl.isNotEmpty;
 
   Future<String?> readAccessToken() => _secureStorage.read(key: _tokenKey);
@@ -61,6 +67,11 @@ class OwnerApiClient {
     headers: headers,
     authenticated: authenticated,
   );
+
+  Future<Map<String, Object?>> postCredentials(
+    String path,
+    Map<String, Object?> body,
+  ) => _send('POST', path, body: body, sensitive: true);
 
   Future<Map<String, Object?>> postMultipartFile(
     String path, {
@@ -216,6 +227,7 @@ class OwnerApiClient {
     Map<String, Object?> body = const {},
     Map<String, String> headers = const {},
     bool authenticated = true,
+    bool sensitive = false,
   }) async {
     if (!isConfigured) {
       throw const OwnerApiException(
@@ -225,6 +237,16 @@ class OwnerApiClient {
       );
     }
     final uri = Uri.parse('$_baseUrl$path').replace(queryParameters: query);
+    if (sensitive &&
+        (uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.userInfo.isNotEmpty)) {
+      throw const OwnerApiException(
+        statusCode: 0,
+        code: 'GATEWAY_HTTPS_REQUIRED',
+        message: 'Secure connection required.',
+      );
+    }
     final requestHeaders = <String, String>{
       'Accept': 'application/json',
       if (body.isNotEmpty) 'Content-Type': 'application/json',
@@ -247,6 +269,16 @@ class OwnerApiClient {
     try {
       response = switch (method) {
         'GET' => await _client.get(uri, headers: requestHeaders),
+        'POST' when sensitive =>
+          await _client
+              .send(
+                http.Request('POST', uri)
+                  ..followRedirects = false
+                  ..headers.addAll(requestHeaders)
+                  ..body = encodedBody!,
+              )
+              .then(http.Response.fromStream)
+              .timeout(const Duration(seconds: 20)),
         'POST' => await _client.post(
           uri,
           headers: requestHeaders,
@@ -259,6 +291,13 @@ class OwnerApiClient {
         ),
         _ => throw UnsupportedError('Unsupported owner API method: $method'),
       };
+    } on TimeoutException {
+      if (!sensitive) rethrow;
+      throw const OwnerApiException(
+        statusCode: 0,
+        code: 'NETWORK_UNAVAILABLE',
+        message: 'Check the connection and reload.',
+      );
     } on http.ClientException {
       throw const OwnerApiException(
         statusCode: 0,

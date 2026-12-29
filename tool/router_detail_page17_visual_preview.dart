@@ -15,8 +15,12 @@ import 'package:washaspot_owner/features/routers/pages/router_detail_page.dart';
 // Synthetic, read-only visual fixture. Production starts at lib/main.dart.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final params = Uri.base.queryParameters;
+  runApp(await routerPreview(Uri.base.queryParameters));
+}
+
+Future<Widget> routerPreview(Map<String, String> params) async {
   final state = params['state'] ?? 'normal';
+  final guestFixture = state == 'guest' || state == 'guestReady';
   final theme = params['theme'] ?? 'light';
   final language = params['language'] ?? 'en';
   final preferences = await SharedPreferences.getInstance();
@@ -53,14 +57,30 @@ Future<void> main() async {
           return _json({
             'router_id': 'fixture-router',
             'site_id': 'fixture-site-mikocheni',
-            'display_name': 'Router 01',
+            'display_name': guestFixture ? 'NJ 01' : 'Router 01',
             'private_reachability': state == 'unreachable'
                 ? 'UNREACHABLE'
                 : 'REACHABLE',
-            'guest_readiness': state == 'unreachable'
+            'guest_readiness': state == 'unreachable' || state == 'guest'
                 ? 'NOT_VERIFIED'
                 : 'READY',
             'last_seen_at': lastSeen.toIso8601String(),
+          });
+        }
+        if (request.method == 'GET' &&
+            path.endsWith('/routers/fixture-router/onboarding')) {
+          return _json({
+            'router_id': 'fixture-router',
+            'guest_setup_available': true,
+            'guest_verified': guestFixture,
+            'connection_configured': true,
+          });
+        }
+        if (request.method == 'GET' &&
+            path.endsWith('/routers/fixture-router/verifications')) {
+          return _json({
+            'data': [],
+            'meta': {'last_page': 1},
           });
         }
         if (request.method == 'GET' &&
@@ -99,32 +119,31 @@ Future<void> main() async {
       }),
     ),
   );
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider<AppController>.value(value: controller),
-        Provider<AuthRepository>.value(value: repository),
-        Provider<RouterSetupRepository>.value(value: repository),
-        Provider<RouterActionRepository>.value(value: repository),
-      ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: WashaSpotTheme.light(),
-        darkTheme: WashaSpotTheme.dark(),
-        themeMode: theme == 'dark' ? ThemeMode.dark : ThemeMode.light,
-        initialRoute: '/router',
-        routes: {
-          '/': (_) => const Scaffold(body: SizedBox.expand()),
-          '/router': (_) => const RouterDetailPage(
-            router: RouterSummary(
-              name: 'Router 01',
-              site: 'Mikocheni',
-              minutesSinceReport: 1,
-              routerId: 'fixture-router',
-            ),
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<AppController>.value(value: controller),
+      Provider<AuthRepository>.value(value: repository),
+      Provider<RouterSetupRepository>.value(value: repository),
+      Provider<RouterActionRepository>.value(value: repository),
+    ],
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: WashaSpotTheme.light(),
+      darkTheme: WashaSpotTheme.dark(),
+      themeMode: theme == 'dark' ? ThemeMode.dark : ThemeMode.light,
+      initialRoute: '/router',
+      routes: {
+        '/': (_) => const Scaffold(body: SizedBox.expand()),
+        '/router': (_) => RouterDetailPage(
+          router: RouterSummary(
+            name: guestFixture ? 'NJ 01' : 'Router 01',
+            site: guestFixture ? 'Sinza' : 'Mikocheni',
+            siteId: guestFixture ? 'fixture-site-mikocheni' : null,
+            minutesSinceReport: 1,
+            routerId: 'fixture-router',
           ),
-        },
-      ),
+        ),
+      },
     ),
   );
 }

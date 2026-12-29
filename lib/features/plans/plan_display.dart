@@ -1,5 +1,12 @@
 import '../../app/app_strings.dart';
 import '../../core/data/owner_repositories.dart';
+import 'plan_duration.dart';
+
+String voucherBatchReference(String batchId) {
+  if (batchId.length != 36) return batchId;
+  // The leading bytes of time-ordered UUIDs repeat across nearby batches.
+  return 'VB-${batchId.substring(28).toUpperCase()}';
+}
 
 String planBandwidthLabel(AppStrings strings, OwnerWifiPlan plan) {
   final name = plan.bandwidthProfileName;
@@ -18,9 +25,22 @@ String planAvailabilityLabel(AppStrings strings, OwnerWifiPlan plan) {
 }
 
 String planValidityLabel(AppStrings strings, OwnerWifiPlan plan) {
-  final hours = plan.durationSeconds ~/ 3600;
-  final duration = plan.durationSeconds % 3600 == 0
-      ? '$hours ${strings.text(hours == 1 ? 'hour' : 'hours')}'
-      : '${plan.durationSeconds ~/ 60} ${strings.text('minutes')}';
+  final duration = PlanDuration.fromSeconds(
+    plan.durationSeconds,
+    name: plan.name,
+  ).label(strings);
   return '$duration ${strings.text('fromFirstSignIn')}';
+}
+
+String withPlanDuration(
+  AppStrings strings,
+  OwnerWifiPlan plan,
+  String summary,
+) {
+  final duration = PlanDuration.fromSeconds(
+    plan.durationSeconds,
+    name: plan.name,
+  );
+  if (!duration.isValid || duration.matchesName(plan.name)) return summary;
+  return '${duration.label(strings)} · $summary';
 }

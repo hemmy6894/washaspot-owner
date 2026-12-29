@@ -5,9 +5,8 @@ import '../../../app/app_strings.dart';
 import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
 import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
+import '../auth_scaffold.dart';
 import 'sign_in_page.dart';
 
 class CreateBusinessPage extends StatefulWidget {
@@ -103,186 +102,174 @@ class _CreateBusinessPageState extends State<CreateBusinessPage> {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
     final hasResult = _result != null;
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('createYourBusiness')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const SizedBox(height: 12),
-                            Text(
-                              strings.text('multipleLocationsHint'),
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 24),
-                            _fieldLabel(context, strings.text('businessName')),
-                            TextFormField(
-                              controller: _businessNameController,
-                              textCapitalization: TextCapitalization.words,
-                              onChanged: _inputChanged,
-                              enabled: !hasResult,
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                  ? strings.text('businessNameRequired')
-                                  : null,
-                            ),
-                            const SizedBox(height: 16),
-                            _fieldLabel(context, strings.text('ownerName')),
-                            TextFormField(
-                              controller: _ownerNameController,
-                              textCapitalization: TextCapitalization.words,
-                              onChanged: _inputChanged,
-                              enabled: !hasResult,
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                  ? strings.text('ownerNameRequired')
-                                  : null,
-                            ),
-                            const SizedBox(height: 16),
-                            _fieldLabel(context, strings.text('email')),
-                            TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              autofillHints: const [AutofillHints.email],
-                              onChanged: _inputChanged,
-                              enabled: !hasResult,
-                              validator: (value) =>
-                                  value != null &&
-                                      value.contains('@') &&
-                                      !value.startsWith('@')
-                                  ? null
-                                  : strings.text('invalidEmail'),
-                            ),
-                            const SizedBox(height: 16),
-                            _fieldLabel(context, strings.text('password')),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: true,
-                              autofillHints: const [AutofillHints.newPassword],
-                              onChanged: _inputChanged,
-                              enabled: !hasResult,
-                              validator: (value) =>
-                                  value != null && value.length >= 12
-                                  ? null
-                                  : strings.text(
-                                      'registrationPasswordRequired',
-                                    ),
-                            ),
-                            const SizedBox(height: 16),
-                            _fieldLabel(
-                              context,
-                              strings.text('countryAndTimezone'),
-                            ),
-                            DropdownButtonFormField<String>(
-                              initialValue: '$_countryCode|$_timeZone',
-                              isExpanded: true,
-                              decoration: const InputDecoration(),
-                              items: [
-                                DropdownMenuItem(
-                                  value: 'TZ|Africa/Dar_es_Salaam',
-                                  child: Text(strings.text('tanzaniaEAT')),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'KE|Africa/Nairobi',
-                                  child: Text(strings.text('kenyaEAT')),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'UG|Africa/Kampala',
-                                  child: Text(strings.text('ugandaEAT')),
-                                ),
-                              ],
-                              onChanged: hasResult
-                                  ? null
-                                  : (value) {
-                                      if (value == null) {
-                                        return;
-                                      }
-                                      final parts = value.split('|');
-                                      setState(() {
-                                        _countryCode = parts[0];
-                                        _timeZone = parts[1];
-                                        _inputChanged(value);
-                                      });
-                                    },
-                            ),
-                            if (_errorMessageKey case final messageKey?) ...[
-                              const SizedBox(height: 16),
-                              Text(
-                                strings.text(messageKey),
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
-                                ),
-                              ),
-                            ],
-                            if (_result case final result?) ...[
-                              const SizedBox(height: 18),
-                              NoticeCard(
-                                title: strings.text('registrationPendingTitle'),
-                                message: strings.text('registrationVerifyBody'),
-                                icon: Icons.schedule_rounded,
-                                color: context.ownerColors.warning,
-                                surface: context.ownerColors.warningSurface,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                strings.text('registrationInvoice', {
-                                  'invoice': result.invoiceId,
-                                }),
-                                style: theme.textTheme.bodySmall,
-                              ),
-                              Text(
-                                '${result.currency} ${result.priceAmount}',
-                                style: theme.textTheme.titleMedium,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  PrimaryButton(
-                    label: strings.text(
-                      hasResult
-                          ? 'verifyEmailToContinue'
-                          : 'createBusinessAction',
-                    ),
-                    onPressed: _submit,
-                    isLoading: _isSubmitting,
-                    enabled: !_isSubmitting,
-                  ),
-                  const SizedBox(height: 3),
-                  if (!hasResult)
-                    Center(
-                      child: SecondaryTextButton(
-                        label: strings.text('alreadyRegisteredSignIn'),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                ],
+
+    return AuthScaffold(
+      title: strings.text('createYourBusiness'),
+      compact: true,
+      content: [
+        Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _fieldLabel(context, strings.text('businessName')),
+              TextFormField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.storefront_outlined, size: 20),
+                  hintText: strings.text('businessNameHint'),
+                ),
+                controller: _businessNameController,
+                textCapitalization: TextCapitalization.words,
+                onChanged: _inputChanged,
+                enabled: !hasResult,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? strings.text('businessNameRequired')
+                    : null,
               ),
-            ),
+              const SizedBox(height: 11),
+              _fieldLabel(context, strings.text('ownerName')),
+              TextFormField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(
+                    Icons.person_outline_rounded,
+                    size: 20,
+                  ),
+                  hintText: strings.text('ownerNameHint'),
+                ),
+                controller: _ownerNameController,
+                textCapitalization: TextCapitalization.words,
+                onChanged: _inputChanged,
+                enabled: !hasResult,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? strings.text('ownerNameRequired')
+                    : null,
+              ),
+              const SizedBox(height: 11),
+              _fieldLabel(context, strings.text('email')),
+              TextFormField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.mail_outline_rounded, size: 20),
+                  hintText: strings.text('enterEmail'),
+                ),
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                autofillHints: const [AutofillHints.email],
+                onChanged: _inputChanged,
+                enabled: !hasResult,
+                validator: (value) =>
+                    value != null &&
+                        value.contains('@') &&
+                        !value.startsWith('@')
+                    ? null
+                    : strings.text('invalidEmail'),
+              ),
+              const SizedBox(height: 11),
+              _fieldLabel(context, strings.text('password')),
+              TextFormField(
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
+                  hintText: strings.text('authLongPasswordHint'),
+                ),
+                controller: _passwordController,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                onChanged: _inputChanged,
+                enabled: !hasResult,
+                validator: (value) => value != null && value.length >= 12
+                    ? null
+                    : strings.text('registrationPasswordRequired'),
+              ),
+              const SizedBox(height: 11),
+              _fieldLabel(context, strings.text('countryAndTimezone')),
+              DropdownButtonFormField<String>(
+                initialValue: '$_countryCode|$_timeZone',
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.public_rounded, size: 20),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'TZ|Africa/Dar_es_Salaam',
+                    child: Text(strings.text('tanzaniaEAT')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'KE|Africa/Nairobi',
+                    child: Text(strings.text('kenyaEAT')),
+                  ),
+                  DropdownMenuItem(
+                    value: 'UG|Africa/Kampala',
+                    child: Text(strings.text('ugandaEAT')),
+                  ),
+                ],
+                onChanged: hasResult
+                    ? null
+                    : (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        final parts = value.split('|');
+                        setState(() {
+                          _countryCode = parts[0];
+                          _timeZone = parts[1];
+                          _inputChanged(value);
+                        });
+                      },
+              ),
+              if (_errorMessageKey case final messageKey?) ...[
+                const SizedBox(height: 11),
+                Text(
+                  strings.text(messageKey),
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ],
+              if (_result case final result?) ...[
+                const SizedBox(height: 18),
+                NoticeCard(
+                  title: strings.text('registrationPendingTitle'),
+                  message: strings.text('registrationVerifyBody'),
+                  icon: Icons.schedule_rounded,
+                  color: context.ownerColors.warning,
+                  surface: context.ownerColors.warningSurface,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  strings.text('registrationInvoice', {
+                    'invoice': result.invoiceId,
+                  }),
+                  style: theme.textTheme.bodySmall,
+                ),
+                Text(
+                  '${result.currency} ${result.priceAmount}',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ],
+
+              const SizedBox(height: 20),
+              AuthAction(
+                label: strings.text(
+                  hasResult ? 'verifyEmailToContinue' : 'createBusinessAction',
+                ),
+                onPressed: _submit,
+                isLoading: _isSubmitting,
+                enabled: !_isSubmitting,
+              ),
+              const SizedBox(height: 3),
+              if (!hasResult)
+                Center(
+                  child: SecondaryTextButton(
+                    label: strings.text('alreadyRegisteredSignIn'),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ),
+            ],
           ),
         ),
-      ),
+      ],
     );
   }
 
   Widget _fieldLabel(BuildContext context, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.only(bottom: 5),
     child: Text(value, style: Theme.of(context).textTheme.labelLarge),
   );
 }

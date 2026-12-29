@@ -111,15 +111,10 @@ void main() {
           mode: mode,
         );
         expect(
-          find.text(
-            language == 'en' ? 'Uptime events' : 'Matukio ya muda wa mtandaoni',
-          ),
+          find.text(language == 'en' ? 'Event history' : 'Historia ya matukio'),
           findsOneWidget,
         );
-        expect(
-          find.text(language == 'en' ? 'All devices' : 'Vifaa vyote'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Mikocheni'), findsOneWidget);
         expect(
           find.text(
             language == 'en' ? 'Online measurement' : 'Kipimo cha mtandaoni',
@@ -274,11 +269,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View event history'));
+    await tester.tap(find.text('Event history'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Back to uptime'));
     await tester.pumpAndSettle();
-    expect(find.text('APs and uptime'), findsOneWidget);
+    expect(find.text('Devices and uptime'), findsOneWidget);
   });
 
   testWidgets('18A returns to AP detail when opened there', (tester) async {
@@ -307,7 +302,7 @@ void main() {
             siteName: 'Mikocheni',
             siteId: 'site-001',
             accessPoint: OwnerAccessPoint(
-              apId: 'ap-001',
+              apId: 'fixture-ap-001',
               name: 'Lobby access point',
               compatibility: 'SUPPORTED',
               status: 'ONLINE',
@@ -317,7 +312,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View event history'));
+    await tester.tap(find.text('Event history'));
     await tester.pumpAndSettle();
     expect(find.text('Back to access point'), findsOneWidget);
     await tester.tap(find.text('Back to access point'));

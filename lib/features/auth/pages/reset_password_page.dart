@@ -6,9 +6,8 @@ import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
 import '../../../app/entry_link_url.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
+import '../auth_scaffold.dart';
 
 class ResetPasswordPage extends StatefulWidget {
   const ResetPasswordPage({super.key, required this.token});
@@ -78,146 +77,101 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: _passwordUpdated
-            ? strings.text('passwordUpdated')
-            : strings.text('setNewPassword'),
+    return AuthScaffold(
+      title: strings.text(
+        _passwordUpdated ? 'passwordUpdated' : 'setNewPassword',
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: _passwordUpdated
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  strings.text('passwordChangedDetail'),
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  strings.text(
-                                    'emailVerificationStillRequired',
-                                  ),
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            )
-                          : Form(
-                              key: _formKey,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    strings.text(
-                                      widget.token == null ||
-                                              widget.token!.isEmpty
-                                          ? 'invalidRecoveryLink'
-                                          : 'validResetLinkHint',
-                                    ),
-                                    style: theme.textTheme.bodyMedium,
-                                  ),
-                                  const SizedBox(height: 25),
-                                  Text(
-                                    strings.text('newPassword'),
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextFormField(
-                                    enabled:
-                                        widget.token != null &&
-                                        widget.token!.isNotEmpty,
-                                    controller: _passwordController,
-                                    obscureText: _obscurePassword,
-                                    decoration: InputDecoration(
-                                      suffixIcon: IconButton(
-                                        tooltip: strings.text(
-                                          _obscurePassword
-                                              ? 'showPassword'
-                                              : 'hidePassword',
-                                        ),
-                                        onPressed: () => setState(
-                                          () => _obscurePassword =
-                                              !_obscurePassword,
-                                        ),
-                                        icon: Icon(
-                                          _obscurePassword
-                                              ? Icons.visibility_outlined
-                                              : Icons.visibility_off_outlined,
-                                        ),
-                                      ),
-                                    ),
-                                    validator: (value) =>
-                                        value != null && value.length >= 8
-                                        ? null
-                                        : strings.text('passwordMinLength'),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Text(
-                                    strings.text('confirmPassword'),
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextFormField(
-                                    enabled:
-                                        widget.token != null &&
-                                        widget.token!.isNotEmpty,
-                                    controller: _confirmationController,
-                                    obscureText: _obscurePassword,
-                                    validator: (value) =>
-                                        value == _passwordController.text
-                                        ? null
-                                        : strings.text('passwordsMustMatch'),
-                                  ),
-                                ],
-                              ),
-                            ),
+      caption: _passwordUpdated
+          ? strings.text('passwordChangedDetail')
+          : widget.token == null || widget.token!.isEmpty
+          ? strings.text('invalidRecoveryLink')
+          : strings.text('passwordMinLength'),
+      status: _passwordUpdated ? Icons.check_rounded : null,
+      content: [
+        if (!_passwordUpdated)
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                authFieldLabel(context, strings.text('newPassword')),
+                TextFormField(
+                  enabled: widget.token != null && widget.token!.isNotEmpty,
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 21,
                     ),
-                  ),
-                  if (_error != null) ...[
-                    Text(
-                      strings.text(_error!),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  if (_passwordUpdated)
-                    PrimaryButton(
-                      label: strings.text('backToSignIn'),
-                      onPressed: _returnToSignIn,
-                    )
-                  else
-                    PrimaryButton(
-                      label: _isLoading
-                          ? strings.text('loading')
-                          : strings.text('saveNewPassword'),
-                      onPressed: _isLoading ? null : _save,
-                    ),
-                  if (!_passwordUpdated)
-                    Center(
-                      child: SecondaryTextButton(
-                        label: strings.text('requestNewLink'),
-                        onPressed: _returnToSignIn,
+                    hintText: strings.text('enterPassword'),
+                    suffixIcon: IconButton(
+                      tooltip: strings.text(
+                        _obscurePassword ? 'showPassword' : 'hidePassword',
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
                       ),
                     ),
-                ],
-              ),
+                  ),
+                  validator: (value) => value != null && value.length >= 8
+                      ? null
+                      : strings.text('passwordMinLength'),
+                ),
+                const SizedBox(height: 18),
+
+                authFieldLabel(context, strings.text('confirmPassword')),
+                TextFormField(
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.lock_outline_rounded,
+                      size: 21,
+                    ),
+                    hintText: strings.text('confirmPasswordHint'),
+                  ),
+                  enabled: widget.token != null && widget.token!.isNotEmpty,
+                  controller: _confirmationController,
+                  obscureText: _obscurePassword,
+                  validator: (value) => value == _passwordController.text
+                      ? null
+                      : strings.text('passwordsMustMatch'),
+                ),
+
+                const SizedBox(height: 23),
+              ],
             ),
           ),
-        ),
-      ),
+        if (_error != null) ...[
+          Text(
+            strings.text(_error!),
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_passwordUpdated)
+          AuthAction(
+            label: strings.text('backToSignIn'),
+            onPressed: _returnToSignIn,
+          )
+        else
+          AuthAction(
+            label: _isLoading
+                ? strings.text('loading')
+                : strings.text('saveNewPassword'),
+            onPressed: _isLoading ? null : _save,
+          ),
+        if (!_passwordUpdated)
+          Center(
+            child: SecondaryTextButton(
+              label: strings.text('requestNewLink'),
+              onPressed: _returnToSignIn,
+            ),
+          ),
+      ],
     );
   }
 }

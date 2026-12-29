@@ -1,3 +1,5 @@
+import '../location_layout.dart';
+
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -5,15 +7,11 @@ import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
 import '../../../app/app_controller.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 
 class AddLocationPage extends StatefulWidget {
-  const AddLocationPage({super.key});
+  const AddLocationPage({super.key, this.site});
+  final OwnerSite? site;
 
   @override
   State<AddLocationPage> createState() => _AddLocationPageState();
@@ -29,6 +27,17 @@ class _AddLocationPageState extends State<AddLocationPage> {
   bool _requiresReview = false;
   ({String name, String timeZone, String guestWifiName})? _submittedDetails;
   String _idempotencyKey = _newKey();
+
+  @override
+  void initState() {
+    super.initState();
+    final site = widget.site;
+    if (site != null) {
+      _nameController.text = site.name;
+      _guestWifiController.text = site.guestWifiName ?? '';
+      if (site.timeZone.isNotEmpty) _timezone = site.timeZone;
+    }
+  }
 
   static String _newKey() =>
       'owner-site-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(0x7fffffff)}';
@@ -71,18 +80,27 @@ class _AddLocationPageState extends State<AddLocationPage> {
       });
       return;
     }
-    _submittedDetails ??= details;
+    if (widget.site == null) _submittedDetails ??= details;
     setState(() {
       _isSaving = true;
       _errorMessage = null;
     });
     try {
-      await context.read<SiteRepository>().createSite(
-        name: name,
-        timeZone: _timezone,
-        guestWifiName: guestWifiName,
-        idempotencyKey: _idempotencyKey,
-      );
+      if (widget.site != null) {
+        await context.read<SiteRepository>().updateSite(
+          siteId: widget.site!.siteId,
+          name: name,
+          timeZone: _timezone,
+          guestWifiName: guestWifiName,
+        );
+      } else {
+        await context.read<SiteRepository>().createSite(
+          name: name,
+          timeZone: _timezone,
+          guestWifiName: guestWifiName,
+          idempotencyKey: _idempotencyKey,
+        );
+      }
       if (mounted) {
         Navigator.of(context).pop(true);
       }
@@ -124,155 +142,71 @@ class _AddLocationPageState extends State<AddLocationPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
+    final u = LocationLayout(context), t = AppStrings.of(context).text;
+    final review = _createdWithoutWifiName || _requiresReview;
     return PopScope(
       canPop: !_isSaving,
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: strings.text('addLocation'),
-          showDivider: true,
-          leading: _isSaving ? const SizedBox.shrink() : null,
-        ),
-        bottomNavigationBar: OwnerBottomNavigation(
-          selectedIndex: 1,
-          hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-          onDestinationSelected: (index) {
-            if (_isSaving) return;
-            final app = context.read<AppController>();
-            Navigator.of(context).pop();
-            app.requestTab(index);
-          },
-        ),
-        body: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight - 24,
-                    ),
-                    child: IntrinsicHeight(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            strings.text('setUpSiteDescription'),
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            strings.text('locationName'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _nameController,
-                            enabled: !_isSaving,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: InputDecoration(
-                              hintText: strings.text('newVenue'),
-                            ),
-                          ),
-                          const SizedBox(height: 17),
-                          Text(
-                            strings.text('timeZone'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          DropdownButtonFormField<String>(
-                            initialValue: _timezone,
-                            isExpanded: true,
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'Africa/Dar_es_Salaam',
-                                child: Text('Africa/Dar_es_Salaam'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'Africa/Nairobi',
-                                child: Text('Africa/Nairobi'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'Africa/Kampala',
-                                child: Text('Africa/Kampala'),
-                              ),
-                            ],
-                            onChanged: _isSaving
-                                ? null
-                                : (value) {
-                                    if (value != null) {
-                                      setState(() => _timezone = value);
-                                    }
-                                  },
-                          ),
-                          const SizedBox(height: 17),
-                          Text(
-                            strings.text('guestWifiName'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _guestWifiController,
-                            enabled: !_isSaving,
-                            maxLength: 32,
-                            decoration: InputDecoration(
-                              hintText: strings.text('venueWifi'),
-                              counterText: '',
-                            ),
-                          ),
-                          const Spacer(),
-                          if (_errorMessage case final error?) ...[
-                            Text(
-                              error,
-                              style: TextStyle(color: theme.colorScheme.error),
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          const Divider(),
-                          const SizedBox(height: 8),
-                          PrimaryButton(
-                            label: strings.text(
-                              _createdWithoutWifiName || _requiresReview
-                                  ? 'openLocations'
-                                  : 'saveLocation',
-                            ),
-                            cornerRadius: 12,
-                            onPressed:
-                                _createdWithoutWifiName || _requiresReview
-                                ? _openLocations
-                                : _save,
-                            isLoading: _isSaving,
-                            enabled: !_isSaving,
-                          ),
-                          Center(
-                            child: SecondaryTextButton(
-                              foregroundColor: context.ownerColors.accent,
-                              label: strings.text(
-                                _submittedDetails == null
-                                    ? 'cancel'
-                                    : 'openLocations',
-                              ),
-                              onPressed: _isSaving
-                                  ? null
-                                  : _submittedDetails == null
-                                  ? () => Navigator.of(context).pop()
-                                  : _openLocations,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+      child: u.page(
+        widget.site == null
+            ? u.l('Add location', 'Ongeza eneo')
+            : u.l('Edit location', 'Hariri eneo'),
+        [
+          u.field(
+            t('locationName'),
+            _nameController,
+            enabled: !_isSaving,
+            icon: Icons.place_outlined,
+            hint: t('newVenue'),
+          ),
+          u.dropdown(
+            t('timeZone'),
+            _timezone,
+            {
+              for (final zone in {
+                'Africa/Dar_es_Salaam',
+                'Africa/Nairobi',
+                'Africa/Kampala',
+                _timezone,
+              })
+                zone: zone,
+            },
+            _isSaving
+                ? null
+                : (value) {
+                    if (value != null) setState(() => _timezone = value);
+                  },
+            icon: Icons.schedule,
+          ),
+          u.field(
+            t('guestWifiName'),
+            _guestWifiController,
+            icon: Icons.wifi,
+            enabled: !_isSaving,
+            limit: 32,
+            hint: t('venueWifi'),
+          ),
+          u.note(
+            Icons.info_outline_rounded,
+            u.l(
+              'Use the name guests see on their phones.',
+              'Tumia jina linaloonekana kwenye simu za wageni.',
             ),
           ),
-        ),
+          if (_errorMessage != null) ...[
+            u.gap(13),
+            u.txt(_errorMessage!, 15, u.v.danger),
+          ],
+        ],
+        actions: [
+          u.primary(
+            t(review ? 'openLocations' : 'saveLocation'),
+            arrow: true,
+            onPressed: review ? _openLocations : _save,
+            loading: _isSaving,
+          ),
+          if (!review && _submittedDetails != null && !_isSaving)
+            u.secondary(t('openLocations'), onPressed: _openLocations),
+        ],
       ),
     );
   }

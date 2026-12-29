@@ -13,22 +13,25 @@ import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
+import '../plan_duration.dart';
 import 'wifi_plan_detail_page.dart';
 
 class CreateWiFiPlanPage extends StatefulWidget {
-  const CreateWiFiPlanPage({super.key});
+  const CreateWiFiPlanPage({super.key, this.siteId});
+  final String? siteId;
 
   @override
   State<CreateWiFiPlanPage> createState() => _CreateWiFiPlanPageState();
 }
 
 class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
-  final _nameController = TextEditingController(text: '24-hour Wi-Fi');
+  late final TextEditingController _nameController;
   final _priceController = TextEditingController(text: '3,000');
   late Future<List<OwnerSite>> _sites;
   String? _selectedSiteId;
   String? _selectedSiteName;
-  int _durationHours = 24;
+  PlanDuration _duration = const PlanDuration(24, PlanUnit.hour);
+  bool _automaticName = true;
   String? _errorKey;
   bool _isSaving = false;
   String _step = 'edit';
@@ -42,11 +45,20 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
   @override
   void initState() {
     super.initState();
+    _nameController = TextEditingController(
+      text: _duration.defaultName(AppStrings.read(context)),
+    );
     _loadSites();
   }
 
   void _loadSites() {
-    _sites = context.read<SiteRepository>().fetchSites();
+    _sites = context.read<SiteRepository>().fetchSites().then(
+      (items) => items
+          .where(
+            (site) => widget.siteId == null || site.siteId == widget.siteId,
+          )
+          .toList(),
+    );
   }
 
   @override
@@ -60,6 +72,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
       int.tryParse(_priceController.text.replaceAll(',', '').trim());
 
   void _review() {
+    if (!_duration.isValid) return;
     final name = _nameController.text.trim();
     final price = _price;
     if (name.isEmpty ||
@@ -76,7 +89,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
         name,
         _selectedSiteId,
         price,
-        _durationHours,
+        _duration.seconds,
       ]);
       if (_reviewedPayload != payload) {
         _idempotencyKey = _newKey();
@@ -88,7 +101,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
   }
 
   Future<void> _publish() async {
-    if (_isSaving || _step != 'review') return;
+    if (_isSaving || _step != 'review' || !_duration.isValid) return;
     final siteId = _selectedSiteId;
     final price = _price;
     if (siteId == null || price == null) {
@@ -105,7 +118,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
         siteId: siteId,
         name: name,
         priceAmount: price,
-        durationSeconds: _durationHours * 3600,
+        durationSeconds: _duration.seconds,
         enabled: true,
         idempotencyKey: _idempotencyKey,
       );
@@ -113,7 +126,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
           created.siteId != siteId ||
           created.name != name ||
           created.priceAmount != price ||
-          created.durationSeconds != _durationHours * 3600 ||
+          created.durationSeconds != _duration.seconds ||
           !created.enabled) {
         throw const OwnerRepositoryException('invalidApiResponse');
       }
@@ -216,7 +229,8 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
                           _PlanReviewCard(
                             title:
                                 '${strings.text('guestPrice')} · TZS ${_priceController.text.trim()}',
-                            detail: strings.text('startsOnFirstSignIn'),
+                            detail:
+                                '${_duration.label(strings)} ${strings.text('fromFirstSignIn')}',
                           ),
                         ]
                       : [
@@ -232,12 +246,13 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
                           const SizedBox(height: 6),
                           TextField(
                             controller: _nameController,
+                            onChanged: (_) => _automaticName = false,
                             maxLength: 120,
                             decoration: const InputDecoration(counterText: ''),
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            strings.text('durationAndSites'),
+                            strings.text('location'),
                             style: theme.textTheme.labelLarge,
                           ),
                           const SizedBox(height: 6),
@@ -284,46 +299,53 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
                               _selectedSiteName = selected.name;
                               return DropdownButtonFormField<String>(
                                 isExpanded: true,
-                                initialValue:
-                                    '${selected.siteId}|$_durationHours',
+                                initialValue: selected.siteId,
                                 items: [
                                   for (final site in sites)
-                                    for (final hours in const [12, 24, 48, 72])
-                                      DropdownMenuItem(
-                                        value: '${site.siteId}|$hours',
-                                        child: Text(
-                                          '$hours ${strings.text('hours')} · ${site.name}',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                    DropdownMenuItem(
+                                      value: site.siteId,
+                                      child: Text(
+                                        site.name,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
+                                    ),
                                 ],
                                 onChanged: (value) {
                                   if (value == null) return;
-                                  final pieces = value.split('|');
                                   final site = sites.firstWhere(
-                                    (item) => item.siteId == pieces.first,
+                                    (item) => item.siteId == value,
                                   );
                                   setState(() {
                                     _selectedSiteId = site.siteId;
                                     _selectedSiteName = site.name;
-                                    _durationHours = int.parse(pieces.last);
                                   });
                                 },
                               );
                             },
                           ),
+                          const SizedBox(height: 18),
+                          PlanDurationFields(
+                            value: _duration,
+                            onChanged: (duration) => setState(() {
+                              _duration = duration;
+                              if (_automaticName && duration.isValid) {
+                                _nameController.text = duration.defaultName(
+                                  strings,
+                                );
+                              }
+                            }),
+                          ),
                           const SizedBox(height: 12),
                           Text(
-                            strings.text('channelsAndPricing'),
+                            strings.text('guestPrice'),
                             style: theme.textTheme.labelLarge,
                           ),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _priceController,
                             keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              prefixText:
-                                  '${strings.text('voucherOnlinePaymentForm')} · TZS ',
+                            decoration: const InputDecoration(
+                              prefixText: 'TZS ',
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -360,7 +382,9 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
                       )
                     : isReview
                     ? _publish
-                    : _review,
+                    : _duration.isValid
+                    ? _review
+                    : null,
                 isLoading: _isSaving,
               ),
               if (isReview || isPublished) ...[

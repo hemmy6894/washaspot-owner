@@ -1,19 +1,22 @@
+import '../location_layout.dart';
+import '../../routers/pages/router_detail_page.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
 import 'access_point_detail_page.dart';
 import 'uptime_event_history_page.dart';
 
 class AccessPointUptimePage extends StatefulWidget {
-  const AccessPointUptimePage({super.key, required this.siteName, this.siteId});
+  const AccessPointUptimePage({
+    super.key,
+    required this.siteName,
+    this.siteId,
+    this.site,
+  });
+  final OwnerSite? site;
 
   final String siteName;
   final String? siteId;
@@ -114,193 +117,109 @@ class _AccessPointUptimePageState extends State<AccessPointUptimePage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final range = strings.text(_days == 7 ? 'lastSevenDays' : 'lastThirtyDays');
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: strings.text('accessPointsAndUptime'),
-        showDivider: true,
-      ),
-      bottomNavigationBar: OwnerBottomNavigation(
-        selectedIndex: 1,
-        hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-        onDestinationSelected: (index) {
-          final app = context.read<AppController>();
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          app.requestTab(index);
-        },
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-                children: [
-                  Text(
-                    '${widget.siteName} · $range',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      _FilterPill(label: widget.siteName, selected: true),
-                      const SizedBox(width: 8),
-                      _FilterPill(label: range, onTap: _chooseRange),
-                    ],
-                  ),
-                  const SizedBox(height: 18),
-                  FutureBuilder<_UptimeViewData>(
-                    future: _data,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(22),
-                            child: CircularProgressIndicator(),
+    final u = LocationLayout(context),
+        t = AppStrings.of(context).text,
+        site = widget.site;
+    return FutureBuilder<_UptimeViewData>(
+      future: _data,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final points = data?.accessPoints ?? const <OwnerAccessPoint>[];
+        final routers = site?.routers ?? const <OwnerRouter>[];
+        return u.page(
+          u.l('Devices and uptime', 'Muda wa huduma'),
+          [
+            u.txt(
+              _days == 7
+                  ? widget.siteName
+                  : '${widget.siteName} · ${t("lastThirtyDays")}',
+              15,
+              u.muted,
+              bold,
+            ),
+            u.gap(18),
+            if (snapshot.connectionState != ConnectionState.done)
+              const Center(child: CircularProgressIndicator())
+            else if (data == null || data.error != null)
+              u.error(
+                data?.error ?? snapshot.error,
+                retryAction: () => setState(_reload),
+              )
+            else ...[
+              u.scores(
+                '${site?.routerCount ?? "—"}',
+                '${points.length}',
+                '${site?.activeSessionCount ?? "—"}',
+              ),
+              u.gap(25),
+              u.h(u.aps),
+              u.gap(12),
+              if (points.isEmpty)
+                u.txt(t('noAccessPoints'))
+              else
+                u.group([
+                  for (final ap in points)
+                    u.apItem(
+                      ap,
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => AccessPointDetailPage(
+                            siteName: widget.siteName,
+                            siteId: widget.siteId,
+                            accessPoint: ap,
                           ),
-                        );
-                      }
-                      if (snapshot.data?.error != null) {
-                        final error = snapshot.data!.error;
-                        final key = error is OwnerRepositoryException
-                            ? error.messageKey
-                            : 'apiRequestFailed';
-                        final unavailable = key == 'telemetryUnavailable';
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            NoticeCard(
-                              title: strings.text(
-                                unavailable ? 'telemetryUnavailable' : key,
-                              ),
-                              message: strings.text(
-                                unavailable
-                                    ? 'telemetryUnavailableDetail'
-                                    : 'apUptimeLoadFailed',
-                              ),
-                              color: unavailable
-                                  ? context.ownerColors.warning
-                                  : theme.colorScheme.error,
-                              surface: unavailable
-                                  ? context.ownerColors.warningSurface
-                                  : context.ownerColors.dangerSurface,
-                              icon: Icons.wifi_tethering_error_rounded,
-                              showAccentBar: true,
-                            ),
-                            const SizedBox(height: 8),
-                            TextButton(
-                              onPressed: () => setState(_reload),
-                              child: Text(strings.text('retry')),
-                            ),
-                          ],
-                        );
-                      }
-                      final data = snapshot.data!;
-                      if (data.accessPoints.isEmpty) {
-                        return Column(
-                          children: [
-                            NoticeCard(
-                              title: strings.text('noAccessPoints'),
-                              message: strings.text('noAccessPointsHint'),
-                              color: context.ownerColors.warning,
-                              surface: context.ownerColors.warningSurface,
-                              icon: Icons.router_outlined,
-                            ),
-                          ],
-                        );
-                      }
-                      final measurements = data.report['data'];
-                      final count = measurements is List
-                          ? measurements.length
-                          : 0;
-                      return Column(
-                        children: [
-                          Card(
-                            child: Column(
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < data.accessPoints.length;
-                                  index++
-                                ) ...[
-                                  if (index > 0)
-                                    const Divider(
-                                      height: 1,
-                                      indent: 16,
-                                      endIndent: 16,
-                                    ),
-                                  _AccessPointRow(
-                                    point: data.accessPoints[index],
-                                    onTap: () => Navigator.of(context)
-                                        .push<bool>(
-                                          MaterialPageRoute<bool>(
-                                            builder: (_) =>
-                                                AccessPointDetailPage(
-                                                  siteName: widget.siteName,
-                                                  siteId: widget.siteId,
-                                                  accessPoint:
-                                                      data.accessPoints[index],
-                                                ),
-                                          ),
-                                        ),
-                                  ),
-                                ],
-                              ],
+                        ),
+                      ),
+                      showAge: true,
+                    ),
+                ]),
+              if (routers.isNotEmpty) ...[
+                u.gap(25),
+                u.h(u.l('Router', 'Ruta')),
+                u.gap(12),
+                u.group([
+                  for (final router in routers)
+                    u.routerItem(
+                      router,
+                      () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => RouterDetailPage(
+                            router: RouterSummary(
+                              name: router.displayName,
+                              site: widget.siteName,
+                              minutesSinceReport: 0,
+                              siteId: widget.siteId,
+                              routerId: router.routerId,
                             ),
                           ),
-                          const SizedBox(height: 14),
-                          if (data.telemetryError != null)
-                            NoticeCard(
-                              title: strings.text('telemetryUnavailable'),
-                              message: strings.text('monitoringWaitTelemetry'),
-                              color: context.ownerColors.warning,
-                              surface: context.ownerColors.warningSurface,
-                              showAccentBar: true,
-                            )
-                          else
-                            Card(
-                              child: ListTile(
-                                title: Text(strings.text('uptimeMeasurements')),
-                                subtitle: Text(
-                                  strings.text('measurementCount', {
-                                    'count': count,
-                                  }),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: theme.colorScheme.outline),
-                ),
-              ),
-              child: Column(
-                children: [
-                  PrimaryButton(
-                    label: strings.text('viewEventHistory'),
-                    onPressed: widget.siteId == null ? null : _openHistory,
-                    cornerRadius: 12,
-                  ),
-                  TextButton(
-                    onPressed: _chooseRange,
-                    child: Text(strings.text('changeDateRange')),
-                  ),
-                ],
-              ),
-            ),
+                        ),
+                      ),
+                    ),
+                ]),
+              ],
+              u.gap(16),
+              if (data.telemetryError != null)
+                u.error(
+                  data.telemetryError,
+                  retryAction: () => setState(_reload),
+                )
+              else if (data.report['data'] is List &&
+                  (data.report['data'] as List).isEmpty)
+                u.txt(t('measurementCount', {'count': '0'})),
+            ],
           ],
-        ),
-      ),
+          actions: [
+            u.primary(
+              u.l('Event history', 'Historia ya matukio'),
+              ic: Icons.history,
+              onPressed: _openHistory,
+            ),
+            u.secondary(t('changeDateRange'), onPressed: _chooseRange),
+          ],
+        );
+      },
     );
   }
 }
@@ -317,93 +236,4 @@ class _UptimeViewData {
   final Map<String, Object?> report;
   final Object? error;
   final Object? telemetryError;
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({required this.label, this.selected = false, this.onTap});
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.surfaceContainerHighest
-              : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: selected
-              ? null
-              : Border.all(color: theme.colorScheme.outline),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: selected
-                ? context.ownerColors.accent
-                : theme.colorScheme.onSurface,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AccessPointRow extends StatelessWidget {
-  const _AccessPointRow({required this.point, required this.onTap});
-
-  final OwnerAccessPoint point;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final lastSeen = point.lastSeenAt;
-    final minutes = lastSeen == null
-        ? null
-        : DateTime.now().difference(lastSeen).inMinutes.clamp(0, 9999);
-    final status = point.compatibility == 'UNSUPPORTED'
-        ? strings.text('telemetryUnsupported')
-        : '${strings.text(switch (point.status) {
-            'ONLINE' => 'online',
-            'OFFLINE' => 'apOffline',
-            _ => 'apStatusUnknown',
-          })} · ${minutes == null ? strings.text('notReported') : strings.text('lastSeen', {'count': minutes})}';
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    point.name,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(status, style: theme.textTheme.bodySmall),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Icon(Icons.chevron_right_rounded, size: 18),
-          ],
-        ),
-      ),
-    );
-  }
 }

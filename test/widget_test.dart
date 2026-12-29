@@ -19,6 +19,8 @@ import 'package:washaspot_owner/features/auth/pages/accept_invitation_page.dart'
 import 'package:washaspot_owner/features/sites/pages/connect_router_page.dart';
 import 'package:washaspot_owner/features/sites/pages/site_detail_page.dart';
 
+import 'support/auth_controls.dart';
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -67,14 +69,13 @@ void main() {
         find.byType(TextFormField).last,
         'a-long-new-password',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Accept invitation'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'Invitation accepted. Sign in with your email and complete email verification.',
-        ),
-        findsOneWidget,
+      await tapAuthControl(
+        tester,
+        find.widgetWithText(FilledButton, 'Accept invitation'),
       );
+      await tester.pumpAndSettle();
+      expect(find.text('Invitation accepted'), findsOneWidget);
+      expect(find.text('Sign in to continue.'), findsOneWidget);
     },
   );
 
@@ -192,36 +193,34 @@ void main() {
     expect(find.text('Router 01H'), findsOneWidget);
     await tester.tap(find.text('Router 01H'));
     await tester.pumpAndSettle();
-    expect(find.text('Router registration saved'), findsOneWidget);
-    expect(find.text('Continue to authorized setup'), findsOneWidget);
-    expect(find.text('Open router controls'), findsNothing);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Continue to authorized setup'),
-    );
+    expect(find.text('Saved'), findsOneWidget);
+    expect(find.text('Connect router'), findsOneWidget);
+    expect(find.text('Router controls'), findsNothing);
+    await tester.ensureVisible(find.text('Connect router'));
     await tester.pumpAndSettle();
-    expect(find.text('Connect your router'), findsOneWidget);
-    await tester.tap(find.text('Open installer instructions'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Connect router'));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect router'), findsOneWidget);
+    await tester.tap(find.text('Open installer setup'));
     await tester.pumpAndSettle();
     expect(find.text('Installer setup'), findsOneWidget);
-    expect(find.text('Router 01H · Mikocheni'), findsOneWidget);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Continue to authorized setup'),
-    );
+    expect(find.text('Mikocheni  ·  Router 01H'), findsOneWidget);
+    await tester.tap(find.text('Automatic setup'));
     await tester.pumpAndSettle();
-    expect(find.text('Router connection settings'), findsWidgets);
+    expect(find.text('Automatic setup'), findsWidgets);
     expect(
       find.widgetWithText(FilledButton, 'Enter connection manually'),
       findsOneWidget,
     );
     expect(find.widgetWithText(FilledButton, 'Start setup'), findsNothing);
-    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.tap(find.byTooltip('Close').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Back').first);
     await tester.pumpAndSettle();
-    expect(find.text('Connect your router'), findsOneWidget);
+    expect(find.text('Connect router'), findsOneWidget);
     await tester.tap(find.byTooltip('Back').first);
     await tester.pumpAndSettle();
-    expect(find.text('Router registration saved'), findsOneWidget);
+    expect(find.text('Saved'), findsOneWidget);
     await tester.tap(find.byTooltip('Back').first);
     await tester.pumpAndSettle();
     expect(find.text('Router 01H'), findsOneWidget);
@@ -371,6 +370,13 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Start setup'));
       await tester.pump();
       expect(started, 1);
+      expect(find.textContaining('/tool fetch'), findsNothing);
+      expect(
+        find.text('Paste this command in RouterOS Terminal'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Paste this command in RouterOS Terminal'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('/tool fetch'), findsOneWidget);
       expect(find.text('Verify router identity'), findsNothing);
       installed = true;
@@ -523,14 +529,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Checking router setup'), findsOneWidget);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Refresh check results'),
-    );
+    expect(find.text('Verify setup'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
     expect(fetched, 1);
     expect(posted, 0);
-    expect(find.text('We can reach your router'), findsOneWidget);
+    expect(find.text('Verified'), findsOneWidget);
   });
 
   testWidgets(
@@ -602,24 +606,17 @@ void main() {
       );
 
       await tester.pumpAndSettle();
-      expect(find.text('Step 2 of 4 · Mikocheni · Router 01H'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Check router connection'),
-      );
+      expect(find.text('Step 2 of 4'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Check connection'));
       await tester.pumpAndSettle();
       expect(requestedKinds, ['private-reachability']);
-      expect(find.text('We can reach your router'), findsOneWidget);
-      expect(find.text('Run guest Wi-Fi test'), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget);
+      expect(find.text('Run next check'), findsOneWidget);
 
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Run guest Wi-Fi test'),
-      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Run next check'));
       await tester.pumpAndSettle();
       expect(requestedKinds, ['private-reachability', 'guest-sign-in']);
-      expect(
-        find.text('Not verified; no successful test evidence'),
-        findsOneWidget,
-      );
+      expect(find.text('Not verified'), findsOneWidget);
       expect(find.text('Run next check'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Run next check'));
       await tester.pumpAndSettle();
@@ -628,13 +625,10 @@ void main() {
         'guest-sign-in',
         'accounting',
       ]);
-      expect(
-        find.text('Not verified; no successful test evidence'),
-        findsNWidgets(2),
-      );
+      expect(find.text('Not verified'), findsNWidgets(2));
       expect(find.text('Retry check'), findsOneWidget);
-      expect(find.text('Mikocheni · Router 01H'), findsOneWidget);
-      expect(find.text('Router setup verified'), findsNothing);
+      expect(find.text('Mikocheni  ·  Router 01H'), findsOneWidget);
+      expect(find.text('All checks passed'), findsNothing);
     },
   );
 
@@ -691,13 +685,16 @@ void main() {
       'owner@example.test',
     );
     await tester.enterText(find.byType(TextFormField).last, 'fixture-password');
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapAuthControl(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(find.text('Verify it’s you'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '123456');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Verify and sign in'));
+    await tapAuthControl(
+      tester,
+      find.widgetWithText(FilledButton, 'Verify and sign in'),
+    );
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(appController.owner, isNotNull);
@@ -753,7 +750,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Create a business account'));
+    await tapAuthControl(tester, find.text('Create a business account'));
     await tester.pumpAndSettle();
 
     expect(find.text('Create your business'), findsOneWidget);
@@ -765,7 +762,10 @@ void main() {
     await tester.enterText(fields.at(1), 'Example Owner');
     await tester.enterText(fields.at(2), 'test-owner@example.test');
     await tester.enterText(fields.at(3), 'safe-test-pass-123');
-    await tester.tap(find.widgetWithText(FilledButton, 'Create business'));
+    await tapAuthControl(
+      tester,
+      find.widgetWithText(FilledButton, 'Create business'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Sign in'), findsWidgets);
     expect(find.text('Business created'), findsOneWidget);
@@ -802,14 +802,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Create a business account'));
+      await tapAuthControl(tester, find.text('Create a business account'));
       await tester.pumpAndSettle();
       final fields = find.byType(TextFormField);
       await tester.enterText(fields.at(0), 'Mikocheni Wi-Fi');
       await tester.enterText(fields.at(1), 'Example Owner');
       await tester.enterText(fields.at(2), 'new-owner@example.test');
       await tester.enterText(fields.at(3), 'safe-test-pass-123');
-      await tester.tap(find.widgetWithText(FilledButton, 'Create business'));
+      await tapAuthControl(
+        tester,
+        find.widgetWithText(FilledButton, 'Create business'),
+      );
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       expect(find.text('Sign in'), findsWidgets);
@@ -818,16 +821,22 @@ void main() {
         find.byType(TextFormField).last,
         'safe-test-pass-123',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+      await tapAuthControl(
+        tester,
+        find.widgetWithText(FilledButton, 'Sign in'),
+      );
       await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(find.text('Verify it’s you'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, '123456');
       await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, 'Verify and sign in'));
+      await tapAuthControl(
+        tester,
+        find.widgetWithText(FilledButton, 'Verify and sign in'),
+      );
       await tester.pumpAndSettle(const Duration(seconds: 2));
 
       expect(find.text('Dashboard'), findsOneWidget);
-      expect(find.text('Management access is locked'), findsOneWidget);
+      expect(find.text('Management is locked'), findsOneWidget);
       expect(find.text('Renew subscription'), findsOneWidget);
       expect(find.text('Create vouchers'), findsNothing);
       await tester.tap(find.text('Sites').last);
@@ -890,15 +899,13 @@ void main() {
     expect(find.text('Renew subscription'), findsOneWidget);
     expect(find.text('Create vouchers'), findsNothing);
     expect(find.text('Sales by site'), findsNothing);
-    expect(find.text('Management access is locked'), findsOneWidget);
+    expect(find.text('Management is locked'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Renew subscription'));
     await tester.pumpAndSettle();
-    expect(find.text('Demo Networks · Owner app access'), findsOneWidget);
-    expect(find.text('Mobile money phone number'), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -220));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Never share your PIN'), findsOneWidget);
-    expect(find.textContaining('server confirms payment'), findsOneWidget);
+    expect(find.text('Request payment · TZS 15,000'), findsOneWidget);
+    expect(find.text('Mobile money number'), findsOneWidget);
+    expect(find.textContaining('Keep your PIN private'), findsOneWidget);
+    expect(find.text('Subscription renewed'), findsNothing);
     expect(find.text('Show confirmed'), findsNothing);
     expect(find.text('Show failed'), findsNothing);
   });
@@ -930,8 +937,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'View invoices'));
     await tester.pumpAndSettle();
-    expect(find.text('Renewal invoices'), findsOneWidget);
-    await tester.tap(find.textContaining('fixture-invoice-025'));
+    expect(find.text('Invoices'), findsOneWidget);
+    await tester.tap(find.text('Unpaid'));
     await tester.pumpAndSettle();
     expect(find.text('Invoice details'), findsOneWidget);
     expect(find.text('Unpaid'), findsOneWidget);
@@ -960,11 +967,10 @@ void main() {
     );
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
-    expect(find.text('Add your first location'), findsOneWidget);
-    expect(find.text('Connect your router'), findsNothing);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Add your first location'),
-    );
+    expect(find.text('Add first location'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Choose location'), findsNothing);
+    await tester.ensureVisible(find.text('Add first location'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add first location'));
     await tester.pumpAndSettle();
     expect(find.text('Add location'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Save location'));
@@ -1009,16 +1015,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mikocheni').last);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Add router or access point'),
-    );
+    await tester.ensureVisible(find.text('Add device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Add device'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('MikroTik router'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
-    await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
-    await tester.pumpAndSettle();
+
     await tester.tap(
       find.widgetWithText(FilledButton, 'Register and continue'),
     );
@@ -1030,16 +1033,16 @@ void main() {
       find.widgetWithText(FilledButton, 'Register and continue'),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Open installer instructions'));
+    await tester.tap(find.text('Open installer setup'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Continue to authorized setup'),
-    );
+    await tester.tap(find.text('Automatic setup'));
     await tester.pumpAndSettle();
-    expect(find.text('Connect router automatically'), findsOneWidget);
+    expect(find.text('Automatic setup'), findsWidgets);
+    await tester.ensureVisible(find.text('Enter connection manually'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Enter connection manually'));
     await tester.pumpAndSettle();
-    expect(find.text('Router connection settings'), findsOneWidget);
+    expect(find.text('Manual connection'), findsWidgets);
     final connectionFields = find.descendant(
       of: find.byType(RouterConnectionSheet),
       matching: find.byType(TextField),
@@ -1052,6 +1055,8 @@ void main() {
     await tester.enterText(connectionFields.at(2), '10.77.0.2');
     await tester.enterText(connectionFields.at(3), 'monitor');
     await tester.enterText(connectionFields.at(4), 'test-only-password');
+    await tester.ensureVisible(find.text('Save connection'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Save connection'));
     await tester.pumpAndSettle();
     expect(find.text('Pairing received'), findsOneWidget);
@@ -1065,30 +1070,18 @@ void main() {
       find.widgetWithText(FilledButton, 'Verify router identity'),
     );
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Check router connection'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Check connection'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Refresh check results'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
-    expect(find.text('Accounting check'), findsOneWidget);
-    expect(
-      find.text('Waiting for the test session to report.'),
-      findsOneWidget,
-    );
-    expect(find.text('Not checked yet'), findsNWidgets(2));
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Refresh check results'),
-    );
+    expect(find.text('Usage recording'), findsOneWidget);
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(find.text('Not checked'), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
-    expect(find.text('Router setup verified'), findsNothing);
-    expect(
-      find.text('Waiting for the test session to report.'),
-      findsOneWidget,
-    );
-    expect(find.text('Not checked yet'), findsNWidgets(2));
+    expect(find.text('All checks passed'), findsNothing);
+    expect(find.text('Checking…'), findsOneWidget);
+    expect(find.text('Not checked'), findsNWidgets(2));
   });
 
   testWidgets(
@@ -1112,28 +1105,27 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       await tester.tap(find.text('Sites').last);
       await tester.pumpAndSettle();
-      expect(find.text('Sites and network equipment'), findsOneWidget);
-      expect(
-        find.text('2 routers · 1 registered AP · 32 sessions'),
-        findsOneWidget,
-      );
+      expect(find.text('Your locations'), findsOneWidget);
+      expect(find.text('2 routers  ·  1 access point'), findsOneWidget);
       expect(find.text('Add location'), findsOneWidget);
+      await tester.ensureVisible(find.text('Add location'));
+      await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Add location'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Set up a site for routers and guest Wi-Fi.'),
+        find.text('Use the name guests see on their phones.'),
         findsOneWidget,
       );
       await tester.tap(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Filter by status'));
+      await tester.tap(find.byTooltip('Filter by status'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Needs attention').last);
       await tester.pumpAndSettle();
       expect(find.text('Mikocheni'), findsNothing);
       expect(find.text('Sinza'), findsOneWidget);
-      await tester.tap(find.text('Filter by status'));
+      await tester.tap(find.byTooltip('Filter by status'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('All sites').last);
       await tester.pumpAndSettle();
@@ -1142,49 +1134,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Router 01'), findsOneWidget);
       expect(find.text('Router 03'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Add router or access point'),
-      );
+      await tester.ensureVisible(find.text('Add device'));
       await tester.pumpAndSettle();
-      expect(find.text('Add a device'), findsOneWidget);
-      expect(find.text('Mikocheni · Choose a device type'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Add device'));
       await tester.pumpAndSettle();
-      expect(find.text('Add a device'), findsNothing);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Add router or access point'),
-      );
+      expect(find.text('MikroTik router'), findsOneWidget);
+      expect(find.text('Mikocheni'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('MikroTik router'), findsNothing);
+      await tester.ensureVisible(find.text('Add device'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Add device'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
-      expect(find.text('Add a device'), findsNothing);
+      expect(find.text('MikroTik router'), findsNothing);
       await tester.tap(find.text('Router 01'));
       await tester.pumpAndSettle();
-      expect(find.text('Guest Wi-Fi is active'), findsOneWidget);
-      expect(find.text('Open router controls'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Open router controls'),
-      );
+      expect(find.text('Verified'), findsWidgets);
+      expect(find.text('Router controls'), findsOneWidget);
+      await tester.ensureVisible(find.text('Router controls'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Router controls'));
       await tester.pumpAndSettle();
       expect(find.text('Router controls'), findsOneWidget);
-      expect(find.text('Review pause'), findsOneWidget);
-      expect(find.text('Review reboot or shutdown'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Review pause'));
+      expect(find.text('Pause guest Wi-Fi'), findsOneWidget);
+      expect(find.text('Restart router'), findsOneWidget);
+      await tester.tap(find.text('Pause guest Wi-Fi'));
       await tester.pumpAndSettle();
-      expect(find.text('Pause guest Wi-Fi?'), findsOneWidget);
-      expect(find.text('New guests won’t be able to sign in'), findsOneWidget);
-      expect(find.text('32 people are already connected'), findsOneWidget);
-      await tester.tap(find.text('Keep Wi-Fi on'));
+      expect(find.text('Review request'), findsOneWidget);
+      expect(find.text('New guest sign-ins will stop.'), findsOneWidget);
+      expect(find.text('32'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
       expect(find.text('Router 01'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Back').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
       expect(find.text('Mikocheni'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Back').first);
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Back').first);
       await tester.pumpAndSettle();
-      expect(find.text('Sites and network equipment'), findsOneWidget);
+      expect(find.text('Your locations'), findsOneWidget);
     },
   );
 
@@ -1209,12 +1207,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mikocheni').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View site uptime'));
+    await tester.ensureVisible(find.text('View uptime'));
     await tester.pumpAndSettle();
-    expect(find.text('APs and uptime'), findsOneWidget);
-    await tester.tap(find.text('View event history'));
+    await tester.tap(find.text('View uptime'));
     await tester.pumpAndSettle();
-    expect(find.text('Uptime events'), findsOneWidget);
+    expect(find.text('Devices and uptime'), findsOneWidget);
+    await tester.tap(find.text('Event history'));
+    await tester.pumpAndSettle();
+    expect(find.text('Event history'), findsOneWidget);
     expect(find.text('No measurements in this range'), findsOneWidget);
   });
 
@@ -1241,28 +1241,25 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mikocheni').last);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Add router or access point'),
-      );
+      await tester.ensureVisible(find.text('Add device'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Add device'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Access point').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
-      await tester.pumpAndSettle();
-      expect(find.text('Device label'), findsOneWidget);
+
+      expect(find.text('Device name'), findsOneWidget);
       await tester.enterText(find.byType(TextField).last, 'Lobby access point');
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('MikroTik RouterOS access point').last);
       await tester.pumpAndSettle();
-      expect(find.text('Save and check support'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Save and check support'),
-      );
+      expect(find.text('Save access point'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
       await tester.pumpAndSettle();
-      expect(find.text('Access point added'), findsOneWidget);
-      expect(find.text('Monitoring not available yet'), findsOneWidget);
-      await tester.tap(find.text('Back to location'));
+      expect(find.text('Access point saved'), findsOneWidget);
+      expect(find.text('Monitoring unavailable'), findsOneWidget);
+      await tester.tap(find.text('Back to Mikocheni'));
       await tester.pumpAndSettle();
       expect(find.text('Mikocheni'), findsWidgets);
     },
@@ -1293,51 +1290,40 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Router 01').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Open router controls'));
+    await tester.ensureVisible(find.text('Router controls'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Router controls'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pause guest Wi-Fi').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm pause'));
+    await tester.tap(find.text('Pause guest Wi-Fi').last);
     await tester.pumpAndSettle();
-    expect(find.text('Pause requested'), findsWidgets);
-    expect(find.textContaining('DEMO-ACT-042'), findsOneWidget);
-    expect(
-      find.text('Check the same request. Do not submit it again.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
+    expect(find.text('Request sent'), findsWidgets);
+    expect(find.text('Waiting for the router to confirm.'), findsWidgets);
+    expect(find.text('Pending'), findsWidgets);
+    await tester.tap(find.text('Check status').last);
     await tester.pumpAndSettle();
     expect(find.text('Guest Wi-Fi paused'), findsWidgets);
-    expect(find.text('Pause confirmed'), findsOneWidget);
-    expect(find.text('New guest sign-ins are blocked.'), findsOneWidget);
-    await tester.tap(find.text('View change history'));
+    await tester.tap(find.text('Action history').last);
     await tester.pumpAndSettle();
-    expect(find.text('Router action history'), findsOneWidget);
-    await tester.tap(find.byTooltip('Back').first);
+    expect(find.text('Action history'), findsWidgets);
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Review resume'));
+    await tester.tap(find.text('Back to router').last);
     await tester.pumpAndSettle();
-    expect(find.text('Router reachable'), findsOneWidget);
-    expect(find.text('Original expiry applies'), findsOneWidget);
-    await tester.tap(find.text('Keep guest Wi-Fi paused'));
+    expect(find.text('Router 01'), findsWidgets);
+    await tester.tap(find.text('Connected customers').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Back').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View connected users and uptime'));
-    await tester.pumpAndSettle();
-    expect(find.text('Active customers'), findsOneWidget);
-    expect(find.textContaining('Guest session G-104'), findsOneWidget);
+    expect(find.text('Active sessions'), findsWidgets);
+    expect(find.text('G-104'), findsWidgets);
     expect(find.text('Guest #104'), findsNothing);
-    expect(
-      find.textContaining('Sessions are reported for this location'),
-      findsOneWidget,
-    );
-    await tester.tap(find.textContaining('Guest session G-104'));
+    await tester.tap(find.text('G-104').last);
     await tester.pumpAndSettle();
-    expect(find.text('Active session'), findsOneWidget);
-    expect(find.text('Access method'), findsOneWidget);
-    await tester.tap(find.text('Back to active customers'));
+    expect(find.text('Session details'), findsWidgets);
+    expect(find.text('Access method'), findsWidgets);
+    await tester.tap(find.text('Done').last);
     await tester.pumpAndSettle();
+    expect(find.text('Session details'), findsNothing);
   });
 
   testWidgets('shutdown remains a staging state and history is read only', (
@@ -1365,43 +1351,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Router 01').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Open router controls'));
+    await tester.ensureVisible(find.text('Router controls'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(TextButton, 'Review reboot or shutdown'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Router controls'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Shut down RouterOS').last);
+    await tester.tap(find.text('Shut down').last);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Staging only'), findsWidgets);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Verify identity and authorize'),
-    );
+    expect(find.text('Test environment only'), findsWidgets);
+    await tester.tap(find.text('Verify identity').last);
     await tester.pumpAndSettle();
-    expect(find.text('Verify and review request'), findsOneWidget);
-    expect(find.text('Verification code'), findsOneWidget);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Verify and review request'),
-    );
+    expect(find.text('Verification code'), findsWidgets);
+    await tester.tap(find.text('Review request').last);
     await tester.pumpAndSettle();
-    expect(find.text('Shutdown requested'), findsWidgets);
-    expect(find.text('Check status only'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Check status only'));
+    expect(find.text('Request sent'), findsWidgets);
+    await tester.tap(find.text('Check status').last);
     await tester.pumpAndSettle();
-    expect(find.text('Action not confirmed'), findsOneWidget);
-    expect(find.text('What to do next'), findsOneWidget);
-    expect(find.text('View action history'), findsOneWidget);
-    await tester.tap(find.text('View action history'));
+    expect(find.text('Not verified'), findsWidgets);
+    expect(find.text('Unknown'), findsWidgets);
+    await tester.tap(find.text('Action history').last);
     await tester.pumpAndSettle();
-    final request = find.textContaining('DEMO-ACT-044');
-    await tester.ensureVisible(request);
-    await tester.tap(request);
+    await tester.tap(find.byKey(const ValueKey('DEMO-ACT-044')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('DEMO-ACT-044'), findsWidgets);
-    expect(find.text('Check status only'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Check status only'));
+    expect(find.text('DEMO-ACT-044'), findsWidgets);
+    await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
-    expect(find.text('Still not verified'), findsOneWidget);
+    expect(find.text('Still not verified'), findsWidgets);
     expect(find.textContaining('Do not resend'), findsOneWidget);
   });
 
@@ -1430,30 +1404,34 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Router 01').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Open router controls'));
+    await tester.ensureVisible(find.text('Router controls'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(TextButton, 'Review reboot or shutdown'),
+    await tester.tap(find.widgetWithText(FilledButton, 'Router controls'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart router').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Review request'), findsWidgets);
+    expect(
+      find.text('Everyone will lose their connection briefly.'),
+      findsWidgets,
     );
+    await tester.tap(find.text('Restart router').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reboot router').last);
+    expect(find.text('Request sent'), findsWidgets);
+    expect(find.text('Pending'), findsWidgets);
+    await tester.tap(find.text('Check status').last);
     await tester.pumpAndSettle();
-    expect(find.text('Reboot router?'), findsOneWidget);
-    expect(find.text('Restore network service'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Authorize reboot'));
+    expect(
+      find.text('The router confirmed the requested change.'),
+      findsWidgets,
+    );
+    await tester.tap(find.text('Action history').last);
     await tester.pumpAndSettle();
-    expect(find.text('Reboot requested'), findsOneWidget);
-    expect(find.textContaining('DEMO-ACT-043'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
-    await tester.pumpAndSettle();
-    expect(find.text('Router back online'), findsOneWidget);
-    expect(find.text('Recovery verified'), findsOneWidget);
-    await tester.tap(find.text('View action history'));
-    await tester.pumpAndSettle();
-    expect(find.text('Router action history'), findsOneWidget);
+    expect(find.text('Action history'), findsWidgets);
+    expect(find.byKey(const ValueKey('DEMO-ACT-043')), findsOneWidget);
   });
 
-  testWidgets('stale router opens the unreachable state and history action', (
+  testWidgets('router without an ID cannot run controls or history', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(393, 852);
@@ -1478,21 +1456,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Router not responding'), findsOneWidget);
+    expect(find.text('Router 02'), findsOneWidget);
     expect(
       find.text(
         'Router status and connected-user data are not available from the owner API yet.',
       ),
       findsOneWidget,
     );
-    expect(find.text('Check router status'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Check router status'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Router status and connected-user data'),
-      findsAtLeastNWidgets(1),
-    );
-    expect(find.text('View action history'), findsOneWidget);
+    expect(find.text('Router controls'), findsNothing);
+    expect(find.text('Action history'), findsNothing);
   });
 
   testWidgets(
@@ -1587,7 +1559,7 @@ void main() {
       expect(find.text('Review and generate'), findsOneWidget);
       await tester.tap(find.text('Review and generate'));
       await tester.pumpAndSettle();
-      expect(find.text('DEMO-ONLY'), findsOneWidget);
+      expect(find.text('DEMO1234'), findsOneWidget);
       await tester.tap(find.text('Generate 100 vouchers'));
       await tester.pumpAndSettle();
       expect(
@@ -1598,11 +1570,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weekday batch'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('fixture-batch-001 ready'), findsOneWidget);
-      await tester.tap(find.text('Print or export batch'));
-      await tester.pumpAndSettle();
       expect(find.text('100 issued'), findsOneWidget);
-      await tester.tap(find.text('100 issued'));
+      await tester.tap(find.text('View unused codes'));
       await tester.pumpAndSettle();
       expect(find.text('FIXTURE-1'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
@@ -1902,6 +1871,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sites').last);
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Add location'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add location'));
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
@@ -1911,6 +1882,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(
+      find.text('Guest Wi-Fi name'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Guest Wi-Fi name'), findsOneWidget);
   });
 
@@ -1943,14 +1920,7 @@ void main() {
       find.text('You do not have permission to perform this action.'),
       findsOneWidget,
     );
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Add router or access point'),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('Add device'), findsNothing);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Actual Venue'), findsOneWidget);
@@ -1986,6 +1956,8 @@ void main() {
           ..setSubscriptionStatus('ACTIVE');
         await appController.setThemeMode(mode);
         await appController.setLanguageCode(language);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
         await tester.pumpWidget(
           createOwnerApp(
             appController: appController,
@@ -1998,18 +1970,20 @@ void main() {
         await tester.tap(find.text('Mikocheni').last);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        await tester.ensureVisible(
+          find.text(language == 'en' ? 'Add device' : 'Ongeza kifaa'),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(
           find.widgetWithText(
             FilledButton,
-            language == 'en'
-                ? 'Add router or access point'
-                : 'Ongeza ruta au kifaa cha AP',
+            language == 'en' ? 'Add device' : 'Ongeza kifaa',
           ),
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(
-          find.text(language == 'en' ? 'Add a device' : 'Ongeza kifaa'),
+          find.text(language == 'en' ? 'Add device' : 'Ongeza kifaa'),
           findsOneWidget,
         );
       }

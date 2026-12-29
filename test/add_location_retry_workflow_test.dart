@@ -30,7 +30,9 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
     await tester.tap(find.text('Sites').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Add location'));
+    await tester.ensureVisible(find.text('Add location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add location'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Mikocheni');
     await tester.enterText(find.byType(TextField).last, 'Venue Wi-Fi');
@@ -71,11 +73,9 @@ void main() {
       findsOneWidget,
     );
     tester.testTextInput.hide();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Open Locations'),
-    );
+    await tester.ensureVisible(find.text('Open Locations'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Open Locations'));
+    await tester.tap(find.text('Open Locations'));
     await tester.pumpAndSettle();
     expect(find.text('Locations'), findsOneWidget);
     expect(fixture.fetches, greaterThanOrEqualTo(2));

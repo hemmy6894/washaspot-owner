@@ -44,7 +44,7 @@ void main() {
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
     expect(find.text('Forgot your password?'), findsOneWidget);
-    expect(find.text('you@example.test'), findsOneWidget);
+    expect(find.text('you@example.com'), findsOneWidget);
     await tester.enterText(
       find.byType(TextFormField).first,
       '  owner@example.test  ',
@@ -52,7 +52,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Send reset link'));
     await tester.pumpAndSettle();
     expect(find.text('Check your inbox'), findsOneWidget);
-    expect(find.text('Check for a reset link'), findsOneWidget);
+    expect(find.byIcon(Icons.mark_email_read_outlined), findsOneWidget);
     expect(
       find.text(
         'If the address matches an account, a single-use link has been sent.',
@@ -228,8 +228,8 @@ void main() {
         expect(
           find.text(
             language == 'en'
-                ? 'Check for a reset link'
-                : 'Angalia kiungo cha kuweka upya',
+                ? 'If the address matches an account, a single-use link has been sent.'
+                : 'Ikiwa anwani ina akaunti, kiungo cha matumizi moja kimetumwa.',
           ),
           findsOneWidget,
         );

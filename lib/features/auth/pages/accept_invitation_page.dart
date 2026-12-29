@@ -6,9 +6,7 @@ import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
 import '../../../app/entry_link_url.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
+import '../auth_scaffold.dart';
 
 class AcceptInvitationPage extends StatefulWidget {
   const AcceptInvitationPage({super.key, required this.token});
@@ -80,101 +78,91 @@ class _AcceptInvitationPageState extends State<AcceptInvitationPage> {
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('acceptInvitationTitle')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 18),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: _accepted
-                            ? Text(
-                                strings.text('invitationAcceptedHint'),
-                                style: theme.textTheme.bodyLarge,
-                              )
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.token == null ||
-                                            widget.token!.isEmpty
-                                        ? strings.text('invalidInvitationLink')
-                                        : strings.text('acceptInvitationHint'),
-                                    style: theme.textTheme.bodyMedium,
-                                  ),
-                                  const SizedBox(height: 18),
-                                  SwitchListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text(
-                                      strings.text('existingAccountQuestion'),
-                                    ),
-                                    value: _existingAccount,
-                                    onChanged: (value) => setState(
-                                      () => _existingAccount = value,
-                                    ),
-                                  ),
-                                  if (!_existingAccount) ...[
-                                    const SizedBox(height: 12),
-                                    Text(strings.text('newPassword')),
-                                    const SizedBox(height: 8),
-                                    TextFormField(
-                                      controller: _password,
-                                      obscureText: true,
-                                      validator: (value) =>
-                                          value != null && value.length >= 12
-                                          ? null
-                                          : strings.text(
-                                              'invitationPasswordLength',
-                                            ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    Text(strings.text('confirmPassword')),
-                                    const SizedBox(height: 8),
-                                    TextFormField(
-                                      controller: _confirmation,
-                                      obscureText: true,
-                                      validator: (value) =>
-                                          value == _password.text
-                                          ? null
-                                          : strings.text('passwordsMustMatch'),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                      ),
-                    ),
-                    if (_errorKey != null) ...[
-                      Text(
-                        strings.text(_errorKey!),
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                    if (!_accepted)
-                      PrimaryButton(
-                        label: strings.text('acceptInvitationAction'),
-                        isLoading: _working,
-                        onPressed: widget.token == null ? null : _accept,
-                      ),
-                    SecondaryTextButton(
-                      label: strings.text('backToSignIn'),
-                      onPressed: _goToSignIn,
-                    ),
-                  ],
+
+    return AuthScaffold(
+      title: _accepted
+          ? strings.text('invitationAcceptedTitle')
+          : strings.text('acceptInvitationTitle'),
+      caption: _accepted
+          ? strings.text('invitationAcceptedHint')
+          : widget.token == null || widget.token!.isEmpty
+          ? strings.text('invalidInvitationLink')
+          : strings.text('acceptInvitationHint'),
+      status: _accepted ? Icons.check_rounded : null,
+      content: [
+        if (!_accepted)
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(strings.text('existingAccountQuestion')),
+                    value: _existingAccount,
+                    onChanged: (value) =>
+                        setState(() => _existingAccount = value),
+                  ),
                 ),
-              ),
+                if (!_existingAccount) ...[
+                  const SizedBox(height: 12),
+                  Text(strings.text('newPassword')),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 20,
+                      ),
+                      hintText: strings.text('authLongPasswordHint'),
+                    ),
+                    controller: _password,
+                    obscureText: true,
+                    validator: (value) => value != null && value.length >= 12
+                        ? null
+                        : strings.text('invitationPasswordLength'),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(strings.text('confirmPassword')),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(
+                        Icons.lock_outline_rounded,
+                        size: 20,
+                      ),
+                      hintText: strings.text('confirmPasswordHint'),
+                    ),
+                    controller: _confirmation,
+                    obscureText: true,
+                    validator: (value) => value == _password.text
+                        ? null
+                        : strings.text('passwordsMustMatch'),
+                  ),
+                ],
+
+                const SizedBox(height: 24),
+              ],
             ),
           ),
-        ),
-      ),
+        if (_errorKey != null) ...[
+          Text(
+            strings.text(_errorKey!),
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (!_accepted)
+          AuthAction(
+            label: strings.text('acceptInvitationAction'),
+            isLoading: _working,
+            onPressed: widget.token == null ? null : _accept,
+          ),
+
+        backToSignIn(context, _goToSignIn),
+      ],
     );
   }
 }

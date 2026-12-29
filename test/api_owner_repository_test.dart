@@ -13,6 +13,147 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
+  test('owner invoices load all pages and reject repeated invoice records',()async{
+    FlutterSecureStorage.setMockInitialValues({'washaspot_owner_access_token':'test-only'});
+    final pages=<int>[];
+    var repeat=false;
+    final repo=ApiOwnerRepository(OwnerApiClient(baseUrl:'https://api.test',client:MockClient((request) async{
+      expect(request.method,'GET');
+      expect(request.url.path,'/api/v1/owner/subscription/invoices');
+      final page=int.parse(request.url.queryParameters['page']!);
+      pages.add(page);
+      return http.Response(jsonEncode({'data':[{'invoice_id':repeat?'id-1':'id-$page','amount':15000,'status':'CONFIRMED','currency':'TZS'}],
+        'meta':{'current_page':page,'last_page':2,'total':2}}),200);
+    })));
+    expect((await repo.fetchInvoices()).map((item)=>item.invoiceId),['id-1','id-2']);
+    expect(pages,[1,2]);
+    repeat=true;
+    await expectLater(repo.fetchInvoices(),throwsA(isA<OwnerRepositoryException>()));
+  });
+
+  test('router and usage counters are returned on a session', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'washaspot_owner_access_token': 'test',
+    });
+    final api = ApiOwnerRepository(
+      OwnerApiClient(
+        baseUrl: 'https://api.test',
+        client: MockClient(
+          (r) async => http.Response(
+            jsonEncode({
+              'session_id': 's1',
+              'site_id': 'l1',
+              'router_id': 'r1',
+              'bytes_in': 829,
+              'bytes_out': 5000000000,
+              'status': 'ACTIVE',
+            }),
+            200,
+          ),
+        ),
+      ),
+    );
+    final session = await api.fetchSessionDetail('s1');
+    expect(session.routerId, 'r1');
+    expect(session.bytesOut, 5000000000);
+    expect(session.bytesIn, 829);
+  });
+
+  test(
+    'lost batch reply retries one key, then opens the persisted batch',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'washaspot_owner_access_token': 'test',
+      });
+      final keys = <String>[];
+      final api = ApiOwnerRepository(
+        OwnerApiClient(
+          baseUrl: 'https://api.test',
+          client: MockClient((r) async {
+            if (r.method == 'POST') {
+              keys.add(r.headers['Idempotency-Key']!);
+              expect(jsonDecode(r.body)['quantity'], 20);
+              if (keys.length == 1) return http.Response('{}', 503);
+            }
+            return http.Response(
+              jsonEncode({
+                'batch_id': 'b1',
+                'site_id': 's1',
+                'plan_id': 'p1',
+                'requested_quantity': 20,
+                'status': 'READY',
+                'voucher_count': 20,
+              }),
+              200,
+            );
+          }),
+        ),
+      );
+      const plan = OwnerWifiPlan(
+        planId: 'p1',
+        siteId: 's1',
+        name: 'Pass',
+        priceAmount: 1000,
+        currency: 'TZS',
+        durationSeconds: 3600,
+        enabled: true,
+        voucherIssuanceEnabled: true,
+      );
+      await expectLater(
+        api.issueBatch(plan, 20),
+        throwsA(isA<OwnerRepositoryException>()),
+      );
+      expect((await api.issueBatch(plan, 20)).batchId, 'b1');
+      expect((await api.issueBatch(plan, 20)).isReady, isTrue);
+      expect(keys, hasLength(2));
+      expect(keys.first, keys.last);
+    },
+  );
+
+  test('guest setup is explicit and bundle updates retain location', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'washaspot_owner_access_token': 'owner-test',
+    });
+    final api = ApiOwnerRepository(
+      OwnerApiClient(
+        baseUrl: 'https://api.test',
+        client: MockClient((r) async {
+          if (r.url.path.endsWith('/guest-setup')) {
+            expect(jsonDecode(r.body), {'confirmed': true});
+            return http.Response(
+              jsonEncode({
+                'status': 'PENDING',
+                'command': 'script',
+                'test_code': 'TEST',
+              }),
+              200,
+            );
+          }
+          expect(r.url.path, '/api/v1/owner/plans/p1');
+          expect(r.method, 'PATCH');
+          expect(jsonDecode(r.body), {'enabled': false});
+          return http.Response(
+            jsonEncode({
+              'plan_id': 'p1',
+              'site_id': 's1',
+              'name': 'Day',
+              'price_amount': 500,
+              'currency': 'TZS',
+              'duration_seconds': 3600,
+              'enabled': false,
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+    expect(
+      (await api.prepareGuestSetup('r1', pairing: false)).testCode,
+      'TEST',
+    );
+    expect((await api.editPlan('p1', {'enabled': false})).siteId, 's1');
+  });
+
   test(
     'invitation acceptance sends a single-use token without a bearer token',
     () async {

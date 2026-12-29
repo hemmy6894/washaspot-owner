@@ -96,7 +96,9 @@ void main() {
 
   for (final language in ['en', 'sw']) {
     for (final mode in ['light', 'dark']) {
-      testWidgets('18 APs and uptime renders $language $mode', (tester) async {
+      testWidgets('18 Devices and uptime renders $language $mode', (
+        tester,
+      ) async {
         final fixture = _UptimeFixture();
         await openPage(
           tester,
@@ -105,11 +107,7 @@ void main() {
           mode: mode,
         );
         expect(
-          find.text(
-            language == 'en'
-                ? 'APs and uptime'
-                : 'Vifaa vya AP na muda wa mtandaoni',
-          ),
+          find.text(language == 'en' ? 'Devices and uptime' : 'Muda wa huduma'),
           findsOneWidget,
         );
         expect(find.text('Lobby access point'), findsOneWidget);
@@ -140,7 +138,7 @@ void main() {
     // Opening one saved AP does not request a site-wide uptime measurement.
     expect(fixture.requestedDays, [7, 30]);
     expect(find.text('Mikocheni · Last thirty days'), findsOneWidget);
-    await tester.tap(find.text('View event history'));
+    await tester.tap(find.text('Event history'));
     await tester.pumpAndSettle();
     expect(find.text('Mikocheni · Last thirty days'), findsOneWidget);
     expect(fixture.requestedDays.last, 30);

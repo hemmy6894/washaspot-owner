@@ -12,6 +12,7 @@ import 'package:washaspot_owner/app/washaspot_theme.dart';
 import 'package:washaspot_owner/core/data/owner_api_client.dart';
 import 'package:washaspot_owner/core/data/owner_repositories.dart';
 import 'package:washaspot_owner/features/routers/pages/router_detail_page.dart';
+import 'package:washaspot_owner/features/routers/widgets/guest_setup_sheet.dart';
 
 class _RouterApiFixture {
   _RouterApiFixture({
@@ -30,6 +31,13 @@ class _RouterApiFixture {
   int routerReads = 0;
   int historyReads = 0;
   int actionPosts = 0;
+  int writes = 0;
+  int guestReads = 0;
+  int checkReads = 0;
+  final checks = <String>[];
+  bool guestVerified = true;
+  bool guestDenied = false;
+  String guestRouter = 'router-001';
   bool resumed = false;
 
   late final ApiOwnerRepository repository = ApiOwnerRepository(
@@ -37,6 +45,48 @@ class _RouterApiFixture {
       baseUrl: 'https://api.test',
       client: MockClient((request) async {
         final path = request.url.path;
+        if (request.method != 'GET') writes++;
+        if (request.method == 'GET' &&
+            path == '/api/v1/owner/routers/router-001/onboarding') {
+          guestReads++;
+          if (guestDenied) {
+            return _json({
+              'error': {'code': 'OWNER_PERMISSION_DENIED'},
+            }, 403);
+          }
+          return _json({
+            'router_id': guestRouter,
+            'connection_configured': true,
+            'guest_setup_available': true,
+            'guest_verified': guestVerified,
+          });
+        }
+        if (request.method == 'GET' &&
+            path == '/api/v1/owner/routers/router-001/verifications') {
+          checkReads++;
+          return _json({
+            'data': [],
+            'meta': {'last_page': 1},
+          });
+        }
+        if (request.method == 'POST' &&
+            path == '/api/v1/owner/routers/router-001/guest-setup') {
+          return _json({'status': 'VERIFIED'});
+        }
+        if (request.method == 'GET' &&
+            path == '/api/v1/owner/routers/router-001/connection') {
+          return _json({'router_id': 'router-001', 'configured': true});
+        }
+        if (request.method == 'POST' &&
+            path.startsWith(
+              '/api/v1/owner/routers/router-001/verifications/',
+            )) {
+          checks.add(request.url.pathSegments.last);
+          return _json({
+            'verification_id': 'check-${checks.length}',
+            'status': 'PASSED',
+          }, 201);
+        }
         if (request.method == 'GET' && path.endsWith('/routers/router-001')) {
           routerReads++;
           if (recoverOnSecondRead && routerReads >= 2) {
@@ -177,8 +227,77 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  void phone(WidgetTester tester, [Size size = const Size(390, 844)]) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+  }
+
+  final sheet = find.byType(GuestSetupSheet);
+  Finder inSheet(String text) =>
+      find.descendant(of: sheet, matching: find.text(text));
+
+  Future<void> showGuestSheet(WidgetTester tester, {bool sw = false}) async {
+    final open = find.text(sw ? 'Usanidi wa Wi-Fi' : 'Guest Wi-Fi setup');
+    await tester.scrollUntilVisible(
+      open,
+      120,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+  }
+
   for (final language in ['en', 'sw']) {
     for (final mode in ['light', 'dark']) {
+      testWidgets(
+        'guest test fills the phone and refreshes on return in $language $mode',
+        (tester) async {
+          phone(tester);
+          final sw = language == 'sw';
+          final fixture = _RouterApiFixture(readiness: 'NOT_VERIFIED');
+          await openPage(tester, fixture, language: language, mode: mode);
+          await showGuestSheet(tester, sw: sw);
+          expect(tester.getSize(sheet).width, 390);
+          expect(tester.getTopLeft(sheet).dx, 0);
+          final primary = find.descendant(
+            of: sheet,
+            matching: find.byType(FilledButton),
+          );
+          expect(tester.getSize(primary).width, 348);
+          expect(
+            inSheet(sw ? 'Wi-Fi imethibitishwa' : 'Guest Wi-Fi verified'),
+            findsOneWidget,
+          );
+          expect(
+            inSheet(sw ? 'Angalia ukaguzi wa usanidi' : 'View setup checks'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('NOT_VERIFIED'), findsNothing);
+          expect(find.text('Router controls'), findsNothing);
+          final back = inSheet(sw ? 'Rudi kwenye ruta' : 'Back to router');
+          expect(tester.getBottomLeft(back).dy, lessThan(844 - 24));
+          fixture.readiness = 'READY';
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          expect(fixture.routerReads, 2);
+          expect(fixture.guestReads, 1);
+          expect(fixture.writes, 0);
+          expect(find.text(sw ? 'Imethibitishwa' : 'Verified'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+
       testWidgets('10 verified router uses API status in $language $mode', (
         tester,
       ) async {
@@ -186,19 +305,13 @@ void main() {
         await openPage(tester, fixture, language: language, mode: mode);
         expect(find.text('Router 01'), findsOneWidget);
         expect(
-          find.text(
-            language == 'en'
-                ? 'Guest Wi-Fi verification passed'
-                : 'Uthibitishaji wa Wi-Fi ya wageni umepita',
-          ),
+          find.text(language == 'en' ? 'Verified' : 'Imethibitishwa'),
           findsOneWidget,
         );
         expect(find.textContaining('32 people connected'), findsNothing);
         expect(
           find.text(
-            language == 'en'
-                ? 'View owner-wide sessions'
-                : 'Tazama watumiaji wa akaunti nzima',
+            language == 'en' ? 'Connected customers' : 'Wateja waliounganishwa',
           ),
           findsOneWidget,
         );
@@ -209,6 +322,131 @@ void main() {
     }
   }
 
+  testWidgets('reviewing remaining checks only reads the existing router', (
+    tester,
+  ) async {
+    phone(tester);
+    final fixture = _RouterApiFixture(readiness: 'NOT_VERIFIED');
+    await openPage(tester, fixture);
+    await showGuestSheet(tester);
+    await tester.tap(inSheet('View setup checks'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(find.text('Check results'), findsOneWidget);
+    expect(find.text('Not checked'), findsNWidgets(3));
+    expect(find.text('An installer is needed for this step'), findsNothing);
+    expect(find.text('Run next check'), findsOneWidget);
+    expect(find.text('Back to router'), findsOneWidget);
+    expect(fixture.checkReads, 1);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(fixture.routerReads, 2);
+    expect(find.text('Reachable'), findsOneWidget);
+    expect(find.text('Router controls'), findsNothing);
+    expect(fixture.writes, 0);
+  });
+
+  testWidgets(
+    'guest popup resumes checks without pairing again or assuming readiness',
+    (tester) async {
+      phone(tester);
+      final fixture = _RouterApiFixture(readiness: 'NOT_VERIFIED');
+      await openPage(tester, fixture);
+      await showGuestSheet(tester);
+      await tester.tap(inSheet('View setup checks'));
+      await tester.pumpAndSettle();
+      expect(fixture.writes, 0);
+      for (final label in [
+        'Run next check',
+        'Run next check',
+        'Run next check',
+      ]) {
+        await tester.tap(find.widgetWithText(FilledButton, label));
+        await tester.pumpAndSettle();
+      }
+      expect(fixture.checks, [
+        'private-reachability',
+        'guest-sign-in',
+        'accounting',
+      ]);
+      expect(fixture.writes, 3);
+      await tester.tap(find.widgetWithText(FilledButton, 'Open router'));
+      await tester.pumpAndSettle();
+      expect(fixture.routerReads, 2);
+      // No controls until the refreshed router record itself reports READY.
+      expect(find.text('Router controls'), findsNothing);
+      expect(find.text('View setup checks'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ready router offers one return button and refreshes on outside dismissal',
+    (tester) async {
+      phone(tester, const Size(320, 568));
+      final fixture = _RouterApiFixture();
+      await openPage(tester, fixture);
+      await showGuestSheet(tester);
+      expect(tester.getSize(sheet).width, 320);
+      expect(inSheet('View setup checks'), findsNothing);
+      expect(inSheet('Back to router'), findsOneWidget);
+      await tester.tapAt(const Offset(30, 50));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(fixture.routerReads, 2);
+      expect(fixture.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('guest test rejects another router and retries a denied read', (
+    tester,
+  ) async {
+    phone(tester);
+    final fixture = _RouterApiFixture(readiness: 'NOT_VERIFIED')
+      ..guestDenied = true;
+    await openPage(tester, fixture);
+    await showGuestSheet(tester);
+    expect(inSheet('Guest Wi-Fi verified'), findsNothing);
+    expect(inSheet('Start setup'), findsNothing);
+    fixture.guestDenied = false;
+    fixture.guestRouter = 'other-router';
+    await tester.tap(inSheet('Check guest access'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Guest Wi-Fi verified'), findsNothing);
+    expect(inSheet('Start setup'), findsNothing);
+    fixture.guestRouter = 'router-001';
+    await tester.tap(inSheet('Check guest access'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Guest Wi-Fi verified'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(fixture.routerReads, 2);
+    expect(fixture.writes, 0);
+  });
+
+  testWidgets('status-only setup response requires router-specific evidence', (
+    tester,
+  ) async {
+    phone(tester);
+    final fixture = _RouterApiFixture(readiness: 'NOT_VERIFIED')
+      ..guestVerified = false;
+    await openPage(tester, fixture);
+    await showGuestSheet(tester);
+    await tester.tap(inSheet('Start setup'));
+    await tester.pumpAndSettle();
+    expect(fixture.writes, 1);
+    expect(fixture.guestReads, 2);
+    expect(inSheet('Guest Wi-Fi verified'), findsNothing);
+    expect(find.textContaining('Waiting for a guest sign-in'), findsOneWidget);
+    expect(inSheet('Start setup'), findsNothing);
+    fixture.guestVerified = true;
+    await tester.tap(inSheet('Check guest access'));
+    await tester.pumpAndSettle();
+    expect(inSheet('Guest Wi-Fi verified'), findsOneWidget);
+    expect(fixture.writes, 1);
+  });
+
   testWidgets('17 unreachable re-reads router instead of showing a snackbar', (
     tester,
   ) async {
@@ -218,13 +456,15 @@ void main() {
       recoverOnSecondRead: true,
     );
     await openPage(tester, fixture);
-    expect(find.text('Router not responding'), findsOneWidget);
-    expect(find.text('We can’t reach this router right now'), findsOneWidget);
-    await tester.tap(find.text('Check router status'));
+    expect(find.text('Router unreachable'), findsOneWidget);
+    expect(find.text('Check power and the internet cable.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Check connection'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Check connection'));
     await tester.pumpAndSettle();
     expect(fixture.routerReads, 2);
-    expect(find.text('Router not responding'), findsNothing);
-    expect(find.text('Guest Wi-Fi verification passed'), findsOneWidget);
+    expect(find.text('Router unreachable'), findsNothing);
+    expect(find.text('Verified'), findsOneWidget);
   });
 
   testWidgets(
@@ -243,23 +483,28 @@ void main() {
         ],
       );
       await openPage(tester, fixture);
-      expect(find.text('Guest Wi-Fi paused'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Review resume'));
+      expect(find.text('Guest access paused'), findsOneWidget);
+      await tester.ensureVisible(find.text('Review resume'));
       await tester.pumpAndSettle();
-      expect(find.text('Resume guest Wi-Fi?'), findsOneWidget);
-      expect(find.text('Original expiry applies'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm resume'));
+      await tester.tap(find.text('Review resume'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review request'), findsOneWidget);
+      expect(
+        find.text('New guests can sign in once confirmed.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Resume Wi-Fi'));
       await tester.pumpAndSettle();
       expect(fixture.actionPosts, 1);
       expect(find.text('Resume confirmed'), findsNothing);
-      expect(find.text('Awaiting verification'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
       await tester.pumpAndSettle();
       expect(find.text('Resume confirmed'), findsWidgets);
-      await tester.tap(find.widgetWithText(FilledButton, 'Return to router'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Back to router'));
       await tester.pumpAndSettle();
-      expect(find.text('Guest Wi-Fi paused'), findsNothing);
-      expect(find.text('Guest Wi-Fi verification passed'), findsOneWidget);
+      expect(find.text('Guest access paused'), findsNothing);
+      expect(find.text('Verified'), findsOneWidget);
       expect(fixture.actionPosts, 1);
     },
   );
@@ -278,12 +523,16 @@ void main() {
       ],
     );
     await openPage(tester, fixture);
-    expect(find.text('Router back online'), findsOneWidget);
-    expect(find.text('Recovery verified'), findsOneWidget);
-    await tester.tap(find.text('Open router details'));
+    expect(find.text('Back online'), findsOneWidget);
+    expect(find.text('Restart confirmed by the router.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Router controls'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Router controls'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Router 01'), findsOneWidget);
-    expect(find.text('Router back online'), findsNothing);
+    expect(find.text('Back online'), findsNothing);
   });
 
   testWidgets('15B stays hidden without a check after reboot confirmation', (
@@ -302,9 +551,9 @@ void main() {
       ],
     );
     await openPage(tester, fixture);
-    expect(find.text('Router back online'), findsNothing);
-    expect(find.text('Recovery verified'), findsNothing);
-    expect(find.text('Guest Wi-Fi verification passed'), findsOneWidget);
+    expect(find.text('Back online'), findsNothing);
+    expect(find.text('Restart confirmed by the router.'), findsNothing);
+    expect(find.text('Verified'), findsOneWidget);
   });
 
   testWidgets('pending resume cannot create a second resume request', (
@@ -330,7 +579,7 @@ void main() {
       ],
     );
     await openPage(tester, fixture);
-    expect(find.text('Guest Wi-Fi paused'), findsOneWidget);
+    expect(find.text('Guest access paused'), findsOneWidget);
     expect(find.text('Action not confirmed'), findsOneWidget);
     expect(find.text('Check router status'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Review resume'), findsNothing);
@@ -352,7 +601,7 @@ void main() {
         ],
       );
       await openPage(tester, fixture);
-      expect(find.text('Guest Wi-Fi paused'), findsNothing);
+      expect(find.text('Guest access paused'), findsNothing);
       expect(find.text('Action not confirmed'), findsOneWidget);
       expect(find.text('Check router status'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

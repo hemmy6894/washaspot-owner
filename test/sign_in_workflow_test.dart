@@ -14,6 +14,8 @@ import 'package:washaspot_owner/core/data/owner_repositories.dart';
 import 'package:washaspot_owner/features/auth/auth_controller.dart';
 import 'package:washaspot_owner/features/auth/pages/sign_in_page.dart';
 
+import 'support/auth_controls.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -43,7 +45,8 @@ void main() {
           find.byType(TextFormField).last,
           'fixture-password',
         );
-        await tester.tap(
+        await tapAuthControl(
+          tester,
           find.widgetWithText(
             FilledButton,
             language == 'en' ? 'Sign in' : 'Ingia',
@@ -126,7 +129,7 @@ void main() {
       find.byType(TextFormField).last,
       'private-test-password',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapAuthControl(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
     expect(
       find.text('Choose the business you want to sign in to.'),
@@ -137,7 +140,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Second Business').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapAuthControl(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Verify it’s you'), findsOneWidget);
     expect(requests, hasLength(2));
@@ -196,7 +199,7 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.tap(find.text('Back to sign in'));
+    await tapAuthControl(tester, find.text('Back to sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Sign in'), findsWidgets);
   });
@@ -270,15 +273,18 @@ void main() {
       find.byType(TextFormField).last,
       'private-test-password',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapAuthControl(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '123456');
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Verify and sign in'));
+    await tapAuthControl(
+      tester,
+      find.widgetWithText(FilledButton, 'Verify and sign in'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('That code is incorrect. Try again.'), findsOneWidget);
     expect(find.text('Verify it’s you'), findsOneWidget);
-    await tester.tap(find.text('Resend code'));
+    await tapAuthControl(tester, find.text('Resend code'));
     await tester.pumpAndSettle();
     expect(find.text('That code is incorrect. Try again.'), findsNothing);
     expect(find.text('Resend in 30s'), findsOneWidget);

@@ -1,19 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:intl/intl.dart';
 
 import '../../../app/app_controller.dart';
-import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
-import '../../../shared/formatters/owner_day_month.dart';
+import '../billing_layout.dart';
 import '../renewal_attempt_store.dart';
 
 class RenewalPaymentSheet extends StatefulWidget {
-  const RenewalPaymentSheet({super.key});
+  const RenewalPaymentSheet({super.key, this.invoice});
+  final OwnerInvoice? invoice;
 
   @override
   State<RenewalPaymentSheet> createState() => _RenewalPaymentSheetState();
@@ -46,7 +41,11 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
     super.dispose();
   }
 
+  void _reloadPreview() => setState(_loadPreview);
+  void _editPhone() => setState(() => _errorMessageKey = null);
   void _loadPreview() {
+    _errorMessageKey = null;
+    _preview = null;
     _previewFuture = _fetchPreviewAndResume();
   }
 
@@ -59,13 +58,38 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
     final repository = context.read<SubscriptionRepository>();
     final ownerKey = _ownerKey;
     final preview = await repository.fetchRenewalPreview();
+    if (!mounted) return preview;
+    final selected = widget.invoice;
+    if (selected != null &&
+        (selected.invoiceId != preview.invoiceId ||
+            selected.amount != preview.amount ||
+            selected.currency != preview.currency)) {
+      throw const OwnerRepositoryException(
+        'paymentUnverified',
+        apiCode: 'INVOICE_CHANGED',
+      );
+    }
+    if (preview.invoiceId.isEmpty ||
+        preview.amount <= 0 ||
+        preview.currency != 'TZS' ||
+        preview.provider != 'PALMPESA' ||
+        preview.paymentMethod != 'MOBILE_MONEY' ||
+        !const {
+          'PENDING',
+          'UNPAID',
+          'FAILED',
+          'RECONCILIATION_REQUIRED',
+        }.contains(preview.invoiceStatus)) {
+      throw const OwnerRepositoryException('paymentUnverified');
+    }
     final serverRenewalId = preview.pendingRenewalId;
     if (ownerKey != null) {
       final saved = await _attemptStore.read(ownerKey, preview.invoiceId);
       if (mounted) {
         if (saved != null) _idempotencyKey = saved.idempotencyKey;
         _blockedByExistingAttempt =
-            saved?.blocked == true &&
+            (saved?.blocked == true ||
+                preview.invoiceStatus == 'RECONCILIATION_REQUIRED') &&
             serverRenewalId == null &&
             preview.invoiceStatus != 'FAILED';
         if (saved?.blocked == true && preview.invoiceStatus == 'FAILED') {
@@ -84,10 +108,10 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
           );
           try {
             final renewal = await repository.fetchRenewalStatus(renewalId);
+            _validate(renewal, preview.invoiceId, renewalId);
             if (mounted) {
-              _renewal = renewal;
-              if (renewal.paymentStatus == 'CONFIRMED' ||
-                  renewal.paymentStatus == 'FAILED') {
+              _applyStatus(renewal);
+              if (renewal.resolved) {
                 await _attemptStore.clear(ownerKey, preview.invoiceId);
               } else if (serverRenewalId != null &&
                   saved?.renewalId != serverRenewalId) {
@@ -111,9 +135,35 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
     return preview;
   }
 
+  void _applyStatus(RenewalStatus renewal) {
+    final refresh = renewal.activated && _renewal?.activated != true;
+    setState(() => _renewal = renewal);
+    // A swipe can dismiss the sheet without a result. Only the subsequent
+    // dashboard read can unlock management for the signed-in owner.
+    if (refresh) context.read<AppController>().refreshHomeAfterPayment();
+  }
+
+  void _validate(RenewalStatus status, String invoiceId, [String? renewalId]) {
+    if (status.invoiceId != invoiceId ||
+        status.renewalId.isEmpty ||
+        (renewalId != null && status.renewalId != renewalId)) {
+      throw const OwnerRepositoryException(
+        'paymentUnverified',
+        apiCode: 'RENEWAL_MISMATCH',
+      );
+    }
+  }
+
   Future<void> _submit() async {
+    if (_isSubmitting ||
+        _isCheckingStatus ||
+        _blockedByExistingAttempt ||
+        (_renewal != null && _renewal!.paymentStatus != 'FAILED')) {
+      return;
+    }
     final preview = _preview;
-    if (preview == null || _phoneController.text.trim().isEmpty) {
+    final phone = _phoneController.text.trim();
+    if (preview == null || phone.isEmpty) {
       setState(() => _errorMessageKey = 'phoneRequired');
       return;
     }
@@ -124,6 +174,7 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
     final repository = context.read<SubscriptionRepository>();
     setState(() {
       _isSubmitting = true;
+      _renewal = null;
       _errorMessageKey = null;
     });
     try {
@@ -136,12 +187,12 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
       }
       final renewal = await repository.requestRenewal(
         invoiceId: preview.invoiceId,
-        phone: _phoneController.text.trim(),
+        phone: phone,
         idempotencyKey: _idempotencyKey,
       );
+      _validate(renewal, preview.invoiceId);
       if (ownerKey != null) {
-        if (renewal.paymentStatus == 'CONFIRMED' ||
-            renewal.paymentStatus == 'FAILED') {
+        if (renewal.resolved) {
           await _attemptStore.clear(ownerKey, preview.invoiceId);
         } else {
           await _attemptStore.write(
@@ -155,10 +206,11 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
         }
       }
       if (mounted) {
-        setState(() => _renewal = renewal);
+        _applyStatus(renewal);
       }
     } on OwnerRepositoryException catch (error) {
-      if (error.apiCode == 'RENEWAL_ALREADY_PENDING') {
+      if (error.apiCode == 'RENEWAL_ALREADY_PENDING' ||
+          error.apiCode == 'RENEWAL_MISMATCH') {
         if (ownerKey != null) {
           await _attemptStore.write(
             ownerKey,
@@ -182,6 +234,7 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
   }
 
   Future<void> _checkStatus() async {
+    if (_isCheckingStatus || _isSubmitting) return;
     final renewalId = _renewal?.renewalId;
     if (renewalId == null || renewalId.isEmpty) {
       return;
@@ -194,13 +247,12 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
     final repository = context.read<SubscriptionRepository>();
     try {
       final renewal = await repository.fetchRenewalStatus(renewalId);
-      if (ownerKey != null &&
-          (renewal.paymentStatus == 'CONFIRMED' ||
-              renewal.paymentStatus == 'FAILED')) {
+      _validate(renewal, _renewal!.invoiceId, renewalId);
+      if (ownerKey != null && renewal.resolved) {
         await _attemptStore.clear(ownerKey, renewal.invoiceId);
       }
       if (mounted) {
-        setState(() => _renewal = renewal);
+        _applyStatus(renewal);
       }
     } on OwnerRepositoryException catch (error) {
       if (mounted) {
@@ -215,304 +267,300 @@ class _RenewalPaymentSheetState extends State<RenewalPaymentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final renewal = _renewal;
-    final paymentStatus = renewal?.paymentStatus;
-    final confirmed =
-        paymentStatus == 'CONFIRMED' && renewal?.entitlementStatus == 'ACTIVE';
-    final failed = paymentStatus == 'FAILED';
-    final waiting =
-        paymentStatus == 'PENDING' ||
-        paymentStatus == 'INITIATING' ||
-        paymentStatus == 'RECONCILIATION_REQUIRED' ||
-        (paymentStatus == 'CONFIRMED' && !confirmed);
-    final title = confirmed
-        ? strings.text('renewalConfirmed')
-        : failed
-        ? strings.text('renewalFailed')
-        : waiting
-        ? strings.text('paymentPending')
-        : strings.text('renewSubscription');
+    return FutureBuilder<RenewalPreview>(
+      future: _previewFuture,
+      builder: (context, snapshot) {
+        final ui = _PaymentLayout(context, this);
+        return ui.sheet(snapshot);
+      },
+    );
+  }
+}
 
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.88,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 17, 20, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(title, style: theme.textTheme.titleLarge),
-                  ),
-                  IconButton(
-                    tooltip: strings.text('close'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
+class _PaymentLayout extends BillingLayout {
+  _PaymentLayout(super.context, this.state);
+  final _RenewalPaymentSheetState state;
+  bool get busy => state._isSubmitting || state._isCheckingStatus;
+
+  void close() => Navigator.of(context).pop(state._renewal?.activated == true);
+  void reload() => state._reloadPreview();
+  Widget closeButton() => IconButton(
+    onPressed: close,
+    tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+    icon: ico(Icons.close_rounded, 23, muted),
+    visualDensity: VisualDensity.compact,
+    padding: EdgeInsets.zero,
+  );
+  Widget sheet(AsyncSnapshot<RenewalPreview> snapshot) {
+    final error = snapshot.error;
+    final key = error is OwnerRepositoryException
+        ? error.messageKey
+        : 'apiRequestFailed';
+    final message = error is OwnerRepositoryException
+        ? switch (error.apiCode) {
+            'INVOICE_CHANGED' => l(
+              'The renewal invoice has changed. Review the latest invoice.',
+              'Ankara imebadilika. Kagua ankara ya sasa.',
             ),
-            Expanded(
-              child: FutureBuilder<RenewalPreview>(
-                future: _previewFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    final error = snapshot.error;
-                    final messageKey = error is OwnerRepositoryException
-                        ? error.messageKey
-                        : 'apiRequestFailed';
-                    return _SheetState(
-                      message: strings.text(messageKey),
-                      action: TextButton(
-                        onPressed: () => setState(_loadPreview),
-                        child: Text(strings.text('retry')),
-                      ),
-                    );
-                  }
-                  if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  final preview = snapshot.data!;
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 3, 20, 18),
-                    children: [
-                      Text(
-                        strings.businessSubscriptionLabel(context),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 16),
-                      if (_blockedByExistingAttempt) ...[
-                        NoticeCard(
-                          title: strings.text('paymentUnverified'),
-                          message: strings.text('renewalAlreadyPending'),
-                          color: context.ownerColors.warning,
-                          surface: context.ownerColors.warningSurface,
-                          icon: Icons.hourglass_top_rounded,
-                        ),
-                      ] else if (renewal == null) ...[
-                        NoticeCard(
-                          title: strings.text('managementLocked'),
-                          message: strings.text('stillDashboard'),
-                          color: context.ownerColors.warning,
-                          surface: context.ownerColors.warningSurface,
-                          showAccentBar: true,
-                        ),
-                        const SizedBox(height: 12),
-                        NoticeCard(
-                          title: strings.text('amountDueToday', {
-                            'amount':
-                                '${preview.currency} ${NumberFormat.decimalPattern('en').format(preview.amount)}',
-                          }),
-                          message: strings.text('thisMonthFee'),
-                          color: theme.colorScheme.onSurface,
-                          surface: theme.colorScheme.surface,
-                          borderColor: theme.colorScheme.outline,
-                          icon: null,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          strings.text('phoneNumber'),
-                          style: theme.textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: 7),
-                        TextField(
-                          controller: _phoneController,
-                          keyboardType: TextInputType.phone,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            hintText: strings.text('phoneHint'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        NoticeCard(
-                          title: strings.text('whatHappensNext'),
-                          message: strings.text('approvePrompt'),
-                          color: theme.colorScheme.onSurface,
-                          surface: theme.colorScheme.surface,
-                          borderColor: theme.colorScheme.outline,
-                          icon: null,
-                        ),
-                      ] else ...[
-                        _renewalNotice(
-                          strings: strings,
-                          theme: theme,
-                          paymentStatus: confirmed
-                              ? 'CONFIRMED'
-                              : paymentStatus == 'CONFIRMED'
-                              ? 'RECONCILIATION_REQUIRED'
-                              : paymentStatus!,
-                          providerStatus: renewal.providerStatus,
-                        ),
-                        const SizedBox(height: 12),
-                        NoticeCard(
-                          title: confirmed && renewal.validUntil != null
-                              ? strings.text('nextRenewal', {
-                                  'date': ownerDayMonth(
-                                    strings,
-                                    renewal.validUntil!.toLocal(),
-                                  ),
-                                })
-                              : strings.text(
-                                  confirmed ? 'accessRestored' : 'accessLocked',
-                                ),
-                          message: confirmed
-                              ? strings.text('accessRestoredDescription')
-                              : strings.text('stillDashboard'),
-                          color: theme.colorScheme.onSurface,
-                          surface: theme.colorScheme.surface,
-                          borderColor: theme.colorScheme.outline,
-                          icon: null,
-                        ),
-                        if (failed) ...[
-                          const SizedBox(height: 16),
-                          Text(
-                            strings.text('phoneNumber'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            onChanged: (_) => setState(() {}),
-                            decoration: InputDecoration(
-                              hintText: strings.text('phoneHint'),
-                            ),
-                          ),
-                        ],
-                      ],
-                      if (_errorMessageKey case final errorKey?) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          strings.text(errorKey),
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                      ],
-                    ],
-                  );
-                },
-              ),
+            'RENEWAL_NOT_AVAILABLE' => l(
+              'Renewal is available when your subscription expires.',
+              'Unaweza kulipia usajili muda wake ukiisha.',
             ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 9),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: theme.colorScheme.outline),
-                ),
-              ),
-              child: Column(
-                children: [
-                  if (renewal == null && !_blockedByExistingAttempt)
-                    PrimaryButton(
-                      label: strings.text('requestPayment', {
-                        'amount': _preview == null
-                            ? strings.text('loading')
-                            : '${_preview!.currency} ${NumberFormat.decimalPattern('en').format(_preview!.amount)}',
-                      }),
-                      enabled:
-                          !_isSubmitting &&
-                          _preview != null &&
-                          _phoneController.text.trim().isNotEmpty,
-                      isLoading: _isSubmitting,
-                      onPressed: _submit,
-                    )
-                  else if (_blockedByExistingAttempt)
-                    PrimaryButton(
-                      label: strings.text('checkPaymentStatus'),
-                      onPressed: () => setState(_loadPreview),
-                    )
-                  else if (confirmed)
-                    PrimaryButton(
-                      label: strings.text('done'),
-                      onPressed: () => Navigator.of(context).pop(true),
-                    )
-                  else if (failed)
-                    PrimaryButton(
-                      label: strings.text('tryAgain'),
-                      enabled:
-                          !_isSubmitting &&
-                          _phoneController.text.trim().isNotEmpty,
-                      isLoading: _isSubmitting,
-                      onPressed: _submit,
-                    )
-                  else
-                    PrimaryButton(
-                      label: strings.text('checkPaymentStatus'),
-                      enabled: !_isCheckingStatus,
-                      isLoading: _isCheckingStatus,
-                      onPressed: _checkStatus,
-                    ),
-                  const SizedBox(height: 4),
-                  SecondaryTextButton(
-                    label: strings.text('backToDashboard'),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  if (renewal == null && !_blockedByExistingAttempt)
-                    Text(
-                      strings.text('paymentNoSuccessUntilConfirmed'),
-                      style: theme.textTheme.labelSmall,
-                    ),
-                ],
-              ),
+            'RENEWAL_INVOICE_NOT_FOUND' => l(
+              'No open renewal invoice.',
+              'Hakuna ankara ya kulipia usajili.',
             ),
-          ],
+            _ => strings.text(key),
+          }
+        : strings.text(key);
+    return AnimatedPadding(
+      duration: const Duration(milliseconds: 150),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Material(
+        color: surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+            child: snapshot.connectionState != ConnectionState.done
+                ? const Padding(
+                    padding: EdgeInsets.all(48),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : error != null
+                ? col([
+                    Align(alignment: Alignment.topRight, child: closeButton()),
+                    txt(message, 16, ink, reg, TextAlign.center),
+                    gap(22),
+                    primary(strings.text('retry'), onPressed: reload),
+                  ])
+                : renewal(snapshot.requireData),
+          ),
         ),
       ),
     );
   }
 
-  Widget _renewalNotice({
-    required AppStrings strings,
-    required ThemeData theme,
-    required String paymentStatus,
-    required String? providerStatus,
-  }) {
-    if (paymentStatus == 'CONFIRMED') {
-      return NoticeCard(
-        title: strings.text('renewalConfirmed'),
-        message: strings.text('renewalConfirmedMessage'),
-        color: context.ownerColors.success,
-        surface: context.ownerColors.successSurface,
-        showAccentBar: true,
-      );
-    }
-    if (paymentStatus == 'FAILED') {
-      return NoticeCard(
-        title: strings.text('renewalFailed'),
-        message: strings.text('renewalFailedMessage'),
-        color: context.ownerColors.danger,
-        surface: context.ownerColors.dangerSurface,
-        showAccentBar: true,
-      );
-    }
-    return NoticeCard(
-      title: paymentStatus == 'RECONCILIATION_REQUIRED'
-          ? strings.text('paymentUnverified')
-          : strings.text('paymentPending'),
-      message: providerStatus == null
-          ? strings.text('renewalPendingMessage')
-          : strings.text('providerStatus', {'status': providerStatus}),
-      color: context.ownerColors.warning,
-      surface: context.ownerColors.warningSurface,
-      showAccentBar: true,
-    );
-  }
-}
-
-class _SheetState extends StatelessWidget {
-  const _SheetState({required this.message, required this.action});
-
-  final String message;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [Text(message), const SizedBox(height: 12), action],
+  Widget phone() => col([
+    txt(l('Mobile money number', 'Namba ya malipo'), 14, ink, bold),
+    gap(9),
+    TextField(
+      controller: state._phoneController,
+      enabled: !busy,
+      keyboardType: TextInputType.phone,
+      onChanged: (_) => state._editPhone(),
+      decoration: InputDecoration(
+        hintText: '07XX XXX XXX',
+        prefixIcon: ico(Icons.phone_android_rounded, 20, muted),
+        filled: true,
+        fillColor: dark ? const Color(0xff15232a) : const Color(0xfff8fbfa),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: border),
+        ),
+      ),
     ),
+  ]);
+  Widget errorNotice() => pad(
+    txt(
+      strings.text(state._errorMessageKey!),
+      14,
+      v.danger,
+      reg,
+      TextAlign.center,
+    ),
+    0,
+    10,
   );
+  Widget renewal(RenewalPreview preview) {
+    final status = state._renewal;
+    final start = status == null && !state._blockedByExistingAttempt;
+    final ok = status?.activated == true;
+    final failed = status?.paymentStatus == 'FAILED';
+    final waiting = const {
+      'PENDING',
+      'INITIATING',
+    }.contains(status?.paymentStatus);
+    final amount = money(preview.currency, preview.amount);
+
+    final title = start
+        ? l('Renew subscription', 'Lipia usajili')
+        : ok
+        ? l('Subscription renewed', 'Usajili umelipiwa')
+        : failed
+        ? l('Payment failed', 'Malipo yameshindikana')
+        : waiting
+        ? l('Payment pending', 'Inasubiri malipo')
+        : l('Payment unverified', 'Malipo hayajathibitishwa');
+    final hint = ok
+        ? l(
+            'You can manage your sites again.',
+            'Unaweza kusimamia maeneo yako tena.',
+          )
+        : failed
+        ? l(
+            'Check your number and try again.',
+            'Kagua namba yako, kisha ujaribu tena.',
+          )
+        : waiting
+        ? l(
+            'Approve the request on your phone, then check the payment status.',
+            'Thibitisha ombi kwenye simu yako, kisha angalia hali ya malipo.',
+          )
+        : l(
+            'Check the current payment before trying again.',
+            'Angalia hali ya malipo kabla ya kujaribu tena.',
+          );
+    final label = ok
+        ? l('Done', 'Imekamilika')
+        : failed
+        ? l('Try again', 'Jaribu tena')
+        : l('Check payment status', 'Angalia hali ya malipo');
+    return col([
+      Center(
+        child: Container(
+          height: 4,
+          width: 44,
+          decoration: BoxDecoration(
+            color: border,
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+      ),
+      gap(17),
+      if (start) ...[
+        lane([
+          Expanded(child: fit(txt(title, 24, ink, heavy))),
+          sp(10),
+          closeButton(),
+        ]),
+        gap(21),
+        box(
+          lane([
+            disc(Icons.receipt_long_outlined, d: 43, fill: surface),
+            sp(14),
+            Expanded(
+              child: col([
+                txt(
+                  preview.billingInterval == 'MONTHLY'
+                      ? l('Monthly fee', 'Ada ya mwezi')
+                      : l('Subscription fee', 'Ada ya usajili'),
+                  14,
+                  muted,
+                ),
+                gap(2),
+                txt(amount, 24, ink, heavy),
+              ]),
+            ),
+          ]),
+          fill: mint,
+          x: 15,
+          y: 15,
+          shadow: false,
+          r: 16,
+        ),
+        gap(23),
+        phone(),
+        gap(14),
+        lane([
+          ico(Icons.lock_outline_rounded, 18, muted),
+          sp(8),
+          Expanded(
+            child: txt(
+              l(
+                'Approve the request on your phone. Keep your PIN private.',
+                'Thibitisha ombi kwenye simu yako. Usitoe PIN yako.',
+              ),
+              14,
+              muted,
+              reg,
+            ),
+          ),
+        ], align: CrossAxisAlignment.start),
+        if (state._errorMessageKey != null) errorNotice(),
+        gap(22),
+        primary(
+          l('Request payment · $amount', 'Omba malipo · $amount'),
+          arrow: true,
+          onPressed: busy ? null : state._submit,
+          loading: state._isSubmitting,
+        ),
+      ] else ...[
+        Stack(
+          children: [
+            Center(
+              child: disc(
+                ok
+                    ? Icons.check_rounded
+                    : failed
+                    ? Icons.close_rounded
+                    : waiting
+                    ? Icons.schedule_rounded
+                    : Icons.receipt_long_outlined,
+                d: 68,
+                r: 34,
+                tint: ok
+                    ? accent
+                    : failed
+                    ? v.danger
+                    : v.warning,
+                fill: ok
+                    ? mint
+                    : failed
+                    ? v.dangerSurface
+                    : v.warningSurface,
+              ),
+            ),
+            Align(alignment: Alignment.topRight, child: closeButton()),
+          ],
+        ),
+        gap(17),
+        txt(title, 24, ink, heavy, TextAlign.center),
+        gap(9),
+        pad(txt(hint, 15, muted, reg, TextAlign.center), 10),
+        gap(22),
+        if (failed)
+          phone()
+        else
+          box(
+            col([
+              detail(l('Amount', 'Kiasi'), amount, strong: true),
+              line(),
+              detail(
+                ok
+                    ? l('Next renewal', 'Malipo yajayo')
+                    : l('Management', 'Usimamizi'),
+                ok ? nextDate(status?.validUntil) : l('Locked', 'Umefungwa'),
+              ),
+            ]),
+            y: 0,
+            x: 15,
+            r: 16,
+            shadow: false,
+          ),
+        if (state._errorMessageKey != null) errorNotice(),
+        gap(24),
+        primary(
+          label,
+          onPressed: ok
+              ? close
+              : failed
+              ? (busy ? null : state._submit)
+              : state._blockedByExistingAttempt
+              ? reload
+              : state._checkStatus,
+          loading: busy,
+          ic: ok ? Icons.check_rounded : Icons.refresh_rounded,
+        ),
+      ],
+      gap(4),
+      secondary(
+        state.widget.invoice != null && !ok
+            ? l('Back to invoice', 'Rudi kwenye ankara')
+            : l('Back to dashboard', 'Rudi kwenye muhtasari'),
+        onPressed: close,
+      ),
+    ]);
+  }
 }

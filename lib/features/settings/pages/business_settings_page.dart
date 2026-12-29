@@ -5,6 +5,7 @@ import '../../../shared/widgets/owner_app_bar.dart';
 import 'audit_activity_page.dart';
 import 'business_branding_page.dart';
 import 'integrations_page.dart';
+import 'customer_payments_page.dart';
 import 'message_templates_page.dart';
 import 'roles_permissions_page.dart';
 import '../../subscription/pages/subscription_page.dart';
@@ -30,6 +31,20 @@ class BusinessSettingsPage extends StatelessWidget {
             icon: Icons.receipt_long_outlined,
             onTap: () => Navigator.of(context).push<void>(
               MaterialPageRoute<void>(builder: (_) => const SubscriptionPage()),
+            ),
+          ),
+          _SettingsLink(
+            title: strings.locale.languageCode == 'sw'
+                ? 'Malipo ya wateja'
+                : 'Customer payments',
+            subtitle: strings.locale.languageCode == 'sw'
+                ? 'PalmPesa na vocha'
+                : 'PalmPesa and vouchers',
+            icon: Icons.account_balance_wallet_outlined,
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => const CustomerPaymentsPage(),
+              ),
             ),
           ),
           _SettingsLink(

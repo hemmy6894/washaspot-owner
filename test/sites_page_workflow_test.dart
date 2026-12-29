@@ -32,6 +32,34 @@ class _PendingLocationsFixture extends FixtureOwnerRepository {
   Future<List<OwnerSite>> fetchSites() => result;
 }
 
+class _EditableSiteFixture extends FixtureOwnerRepository {
+  String? changed;
+  int writes = 0;
+
+  @override
+  Future<OwnerSite> fetchSite(String siteId) async => OwnerSite(
+    siteId: siteId,
+    name: changed ?? 'Mikocheni',
+    status: 'ACTIVE',
+    timeZone: 'Africa/Dar_es_Salaam',
+    guestWifiName: 'Guest Wi-Fi',
+  );
+
+  @override
+  Future<void> updateSite({
+    required String siteId,
+    required String name,
+    required String timeZone,
+    required String guestWifiName,
+  }) async {
+    writes++;
+    expect(siteId, 'fixture-site-mikocheni');
+    expect(guestWifiName, 'Guest Wi-Fi');
+    expect(timeZone, 'Africa/Dar_es_Salaam');
+    changed = name;
+  }
+}
+
 void main() {
   Future<void> openLocations(
     WidgetTester tester, {
@@ -70,6 +98,28 @@ void main() {
     }
   }
 
+  testWidgets('Edit location saves once and refreshes the open site', (
+    tester,
+  ) async {
+    final api = _EditableSiteFixture();
+    await openLocations(
+      tester,
+      language: 'en',
+      theme: 'light',
+      repository: api,
+    );
+    await tester.tap(find.text('Mikocheni').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit location'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'New location');
+    await tester.tap(find.text('Save location'));
+    await tester.pumpAndSettle();
+    expect(api.writes, 1);
+    expect(find.text('New location'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final language in ['en', 'sw']) {
     for (final theme in ['light', 'dark']) {
       testWidgets('05 Locations counts and navigation $language $theme', (
@@ -83,19 +133,22 @@ void main() {
         expect(
           find.text(
             language == 'sw'
-                ? 'Ruta 2 · Kifaa 1 cha AP kilichosajiliwa · Vipindi 32'
-                : '2 routers · 1 registered AP · 32 sessions',
+                ? 'Ruta 2  ·  Vifaa 1'
+                : '2 routers  ·  1 access point',
           ),
           findsOneWidget,
         );
         expect(
           find.text(
             language == 'sw'
-                ? 'Ruta 1 kati ya 2 ziko mtandaoni · Vipindi 14'
-                : '1 of 2 routers online · 14 sessions',
+                ? 'Ruta 1 kati ya 2 ziko mtandaoni'
+                : '1 of 2 routers online',
           ),
           findsOneWidget,
         );
+        for (final value in ['32', '14', '46', '4', '1']) {
+          expect(find.text(value), findsWidgets);
+        }
         await tester.tap(find.text('Mikocheni').last);
         await tester.pumpAndSettle();
         expect(find.text('Mikocheni'), findsWidgets);
@@ -114,7 +167,7 @@ void main() {
       theme: 'light',
       repository: const _LocationsFixture(empty: true),
     );
-    expect(find.text('No locations have been added yet.'), findsOneWidget);
+    expect(find.text('Add your first location'), findsOneWidget);
     expect(find.text('Add location'), findsOneWidget);
   });
 
@@ -132,7 +185,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     pending.complete(const []);
     await tester.pumpAndSettle();
-    expect(find.text('No locations have been added yet.'), findsOneWidget);
+    expect(find.text('Add your first location'), findsOneWidget);
   });
 
   testWidgets('05 Locations shows permission denied with retry', (

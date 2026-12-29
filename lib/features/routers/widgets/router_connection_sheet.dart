@@ -1,16 +1,20 @@
+import '../../sites/location_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/primary_button.dart';
 
 class RouterConnectionSheet extends StatefulWidget {
-  const RouterConnectionSheet({super.key, required this.routerId});
+  const RouterConnectionSheet({
+    super.key,
+    required this.routerId,
+    this.caption,
+  });
 
   final String routerId;
+  final String? caption;
 
   @override
   State<RouterConnectionSheet> createState() => _RouterConnectionSheetState();
@@ -101,168 +105,103 @@ class _RouterConnectionSheetState extends State<RouterConnectionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.82,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      strings.text('routerConnectionSettings'),
-                      style: theme.textTheme.titleLarge,
+    final u = LocationLayout(context), t = AppStrings.of(context).text;
+    return FutureBuilder<RouterConnection>(
+      future: _connectionFuture,
+      builder: (context, snapshot) {
+        final info = snapshot.data;
+        return PopScope(
+          canPop: !_saving,
+          child: u.page(
+            u.l('Manual connection', 'Unganisha mwenyewe'),
+            [
+              if (widget.caption != null) ...[
+                u.contextRow(widget.caption!),
+                u.gap(16),
+              ],
+              if (snapshot.connectionState != ConnectionState.done)
+                const Center(child: CircularProgressIndicator())
+              else if (info == null)
+                u.error(snapshot.error, retryAction: () => setState(_load))
+              else ...[
+                u.box(
+                  Material(
+                    type: MaterialType.transparency,
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      leading: u.disc(Icons.lock_outline_rounded),
+                      title: u.txt(
+                        u.l('Server details', 'Taarifa za seva'),
+                        16,
+                        u.ink,
+                        bold,
+                      ),
+                      subtitle: u.txt('WireGuard', 13, u.muted),
+                      children: [
+                        u.txt(t('routerManualPrerequisite'), 14, u.muted),
+                        for (final entry in {
+                          'routerServerKey': info.serverPublicKey,
+                          'routerServerEndpoint': info.endpointHost == null
+                              ? null
+                              : '${info.endpointHost}:${info.endpointPort ?? 51820}',
+                          'routerServerIp': info.serverIp == null
+                              ? null
+                              : '${info.serverIp}/32',
+                        }.entries)
+                          if (entry.value != null) ...[
+                            u.gap(8),
+                            SelectableText('${t(entry.key)}: ${entry.value}'),
+                          ],
+                        u.gap(12),
+                      ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: FutureBuilder<RouterConnection>(
-                  future: _connectionFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      final error = snapshot.error;
-                      return Center(
-                        child: TextButton(
-                          onPressed: () => setState(_load),
-                          child: Text(
-                            strings.text(
-                              error is OwnerRepositoryException
-                                  ? error.messageKey
-                                  : 'apiRequestFailed',
-                            ),
-                          ),
-                        ),
-                      );
-                    }
-                    if (!snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    return SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          NoticeCard(
-                            title: strings.text('privateConnection'),
-                            message: strings.text(
-                              'routerConnectionDescription',
-                            ),
-                            color: context.ownerColors.warning,
-                            surface: context.ownerColors.warningSurface,
-                            icon: Icons.lock_outline_rounded,
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            strings.text('routerManualPrerequisite'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          if (snapshot.data?.serverPublicKey
-                              case final key?) ...[
-                            const SizedBox(height: 10),
-                            SelectableText(
-                              '${strings.text('routerServerKey')}: $key',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                          if (snapshot.data?.endpointHost case final host?) ...[
-                            const SizedBox(height: 6),
-                            SelectableText(
-                              '${strings.text('routerServerEndpoint')}: $host:${snapshot.data?.endpointPort ?? 51820}',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                          if (snapshot.data?.serverIp case final serverIp?) ...[
-                            const SizedBox(height: 6),
-                            SelectableText(
-                              '${strings.text('routerServerIp')}: $serverIp/32',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          Text(
-                            strings.text('serialNumber'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(controller: _serial),
-                          const SizedBox(height: 15),
-                          Text(
-                            strings.text('routerPeerPublicKey'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _peerKey,
-                            decoration: InputDecoration(
-                              hintText: strings.text('routerPeerKeyHint'),
-                            ),
-                          ),
-                          const SizedBox(height: 15),
-                          Text(
-                            strings.text('routerManagementIp'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _ip,
-                            keyboardType: TextInputType.number,
-                            decoration: InputDecoration(
-                              hintText: strings.text('routerManagementIpHint'),
-                            ),
-                          ),
-                          const SizedBox(height: 15),
-                          Text(
-                            strings.text('routerApiUsername'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(controller: _username),
-                          const SizedBox(height: 15),
-                          Text(
-                            strings.text('routerApiPassword'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 7),
-                          TextField(
-                            controller: _password,
-                            obscureText: true,
-                            decoration: InputDecoration(
-                              hintText: strings.text('routerPasswordNotShown'),
-                            ),
-                          ),
-                          if (_errorKey case final error?) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              strings.text(error),
-                              style: TextStyle(color: theme.colorScheme.error),
-                            ),
-                          ],
-                        ],
-                      ),
-                    );
-                  },
+                  x: 14,
+                  y: 0,
                 ),
-              ),
-              PrimaryButton(
-                label: strings.text('saveRouterConnection'),
-                enabled: !_saving,
-                isLoading: _saving,
-                onPressed: _save,
-              ),
+                u.gap(18),
+                u.col([
+                  u.field(
+                    u.l('Serial number', 'Namba ya kifaa'),
+                    _serial,
+                    enabled: !_saving,
+                  ),
+                  u.field(
+                    u.l('Router public key', 'Ufunguo wa umma'),
+                    _peerKey,
+                    enabled: !_saving,
+                  ),
+                  u.field(
+                    u.l('Private address', 'Anwani binafsi'),
+                    _ip,
+                    enabled: !_saving,
+                  ),
+                  u.field(
+                    u.l('API username', 'Mtumiaji wa API'),
+                    _username,
+                    enabled: !_saving,
+                  ),
+                  u.field(
+                    u.l('API password', 'Nenosiri la API'),
+                    _password,
+                    enabled: !_saving,
+                    obscure: true,
+                  ),
+                ]),
+                if (_errorKey != null) u.txt(t(_errorKey!), 15, u.v.danger),
+              ],
+            ],
+            actions: [
+              if (info != null)
+                u.primary(
+                  u.l('Save connection', 'Hifadhi muunganisho'),
+                  onPressed: _save,
+                  loading: _saving,
+                ),
             ],
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

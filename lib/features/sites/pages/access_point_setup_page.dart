@@ -1,16 +1,12 @@
+import '../location_layout.dart';
+
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
-import '../../../app/app_controller.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
 import 'access_point_detail_page.dart';
 
 class AccessPointSetupPage extends StatefulWidget {
@@ -113,154 +109,73 @@ class _AccessPointSetupPageState extends State<AccessPointSetupPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final saved = _saved;
+    final u = LocationLayout(context),
+        t = AppStrings.of(context).text,
+        saved = _saved;
     return PopScope(
       canPop: !_saving,
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: strings.text(
-            saved == null ? 'addAccessPoint' : 'accessPointAdded',
-          ),
-          showDivider: true,
-          leading: _saving ? const SizedBox.shrink() : null,
-        ),
-        bottomNavigationBar: OwnerBottomNavigation(
-          selectedIndex: 1,
-          hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-          onDestinationSelected: (index) {
-            if (_saving) return;
-            final app = context.read<AppController>();
-            Navigator.of(context).popUntil((route) => route.isFirst);
-            app.requestTab(index);
-          },
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-                  children: [
-                    Text(
-                      '${widget.siteName} · ${saved?.name ?? strings.text('monitoringSetup')}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 20),
-                    if (saved == null) ...[
-                      Text(
-                        strings.text('deviceLabel'),
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _label,
-                        enabled: !_saving,
-                        maxLength: 120,
-                        decoration: InputDecoration(
-                          hintText: strings.text('lobbyAccessPoint'),
-                          counterText: '',
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        strings.text('monitoringDevice'),
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        initialValue: _deviceType,
-                        hint: Text(strings.text('selectCompatibleDevice')),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'MIKROTIK_ROUTEROS',
-                            child: Text(strings.text('mikrotikApDevice')),
-                          ),
-                          DropdownMenuItem(
-                            value: 'OTHER',
-                            child: Text(strings.text('otherApDevice')),
-                          ),
-                        ],
-                        onChanged: _saving
-                            ? null
-                            : (value) => setState(() {
-                                _deviceType = value;
-                              }),
-                      ),
-                      const SizedBox(height: 12),
-                      NoticeCard(
-                        title: strings.text('onlySupportedDevicesReportTitle'),
-                        message: strings.text('onlySupportedDevicesReport'),
-                        color: theme.colorScheme.onSurface,
-                        surface: theme.colorScheme.surface,
-                        borderColor: theme.colorScheme.outline,
-                        icon: null,
-                      ),
-                    ] else
-                      NoticeCard(
-                        title: strings.text('monitoringNotAvailableYet'),
-                        message: strings.text('monitoringWaitTelemetry'),
-                        color: context.ownerColors.warning,
-                        surface: context.ownerColors.warningSurface,
-                        showAccentBar: true,
-                      ),
-                    if (_errorKey != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        strings.text(_errorKey!),
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                    ],
-                  ],
-                ),
+      child: u.page(
+        u.l('Add access point', 'Ongeza kifaa cha Wi-Fi'),
+        [
+          if (saved == null) ...[
+            u.txt(widget.siteName, 15, u.muted, bold),
+            u.gap(19),
+            u.field(
+              u.l('Device name', 'Jina la kifaa'),
+              _label,
+              icon: Icons.wifi_rounded,
+              enabled: !_saving,
+              limit: 120,
+            ),
+            u.dropdown(u.l('Device type', 'Aina ya kifaa'), _deviceType, {
+              'MIKROTIK_ROUTEROS': t('mikrotikApDevice'),
+              'OTHER': u.l('Other', 'Nyingine'),
+            }, _saving ? null : (v) => setState(() => _deviceType = v)),
+            u.note(
+              Icons.info_outline,
+              u.l(
+                'Only supported devices report uptime.',
+                'Baadhi ya vifaa haviripoti muda wa huduma.',
               ),
-              Container(
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: BorderSide(color: theme.colorScheme.outline),
-                  ),
+            ),
+          ] else ...[
+            u.banner(
+              Icons.done_rounded,
+              u.l('Access point saved', 'Kifaa kimehifadhiwa'),
+              '${widget.siteName}  ·  ${saved.name}',
+            ),
+            u.gap(18),
+            u.tap(
+              u.info(
+                Icons.schedule_rounded,
+                u.l('Monitoring unavailable', 'Ufuatiliaji haupatikani'),
+                u.l(
+                  'This device has no uptime reports.',
+                  'Hakuna taarifa za muda wa huduma.',
                 ),
-                child: Column(
-                  children: [
-                    PrimaryButton(
-                      label: strings.text(
-                        saved == null
-                            ? (_requiresReview
-                                  ? 'backToLocation'
-                                  : 'saveAndCheckSupport')
-                            : 'checkMonitoringStatus',
-                      ),
-                      onPressed: _saving
-                          ? null
-                          : saved == null
-                          ? (_requiresReview ? _backToLocation : _save)
-                          : () => _openDetail(saved),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: context.ownerColors.accent,
-                      ),
-                      onPressed: _saving
-                          ? null
-                          : saved != null || _submittedDetails != null
-                          ? _backToLocation
-                          : () => Navigator.of(context).pop(false),
-                      child: Text(
-                        strings.text(
-                          saved == null && _submittedDetails == null
-                              ? 'cancel'
-                              : 'backToLocation',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                link: true,
               ),
-            ],
-          ),
-        ),
+              () => _openDetail(saved),
+            ),
+          ],
+          if (_errorKey != null) ...[
+            u.gap(12),
+            u.txt(t(_errorKey!), 15, u.v.danger),
+          ],
+        ],
+        actions: [
+          if (saved != null || _requiresReview)
+            u.primary(
+              u.l('Back to ${widget.siteName}', 'Rudi ${widget.siteName}'),
+              onPressed: _backToLocation,
+            )
+          else
+            u.primary(
+              u.l('Save access point', 'Hifadhi kifaa'),
+              loading: _saving,
+              onPressed: _save,
+            ),
+        ],
       ),
     );
   }

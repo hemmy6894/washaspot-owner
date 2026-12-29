@@ -30,12 +30,14 @@ class DashboardSnapshot {
     required this.wifiSalesTzs,
     required this.passesIssued,
     required this.salesBySite,
+    this.salesRestricted = false,
     required this.attentionRouter,
     required this.updatedMinutesAgo,
     this.subscriptionStatus = 'ACTIVE',
     this.siteCount,
     this.staleRouterCount,
     this.setupComplete,
+    this.nextSetupStep,
   });
 
   final OwnerProfile owner;
@@ -45,12 +47,14 @@ class DashboardSnapshot {
   final int? wifiSalesTzs;
   final int? passesIssued;
   final List<SiteSales>? salesBySite;
+  final bool salesRestricted;
   final RouterSummary? attentionRouter;
   final int updatedMinutesAgo;
   final String subscriptionStatus;
   final int? siteCount;
   final int? staleRouterCount;
   final bool? setupComplete;
+  final String? nextSetupStep;
 
   bool get hasActiveSubscription => subscriptionStatus == 'ACTIVE';
 }
@@ -189,6 +193,12 @@ class OwnerAccessPoint {
 
 abstract interface class SiteRepository {
   Future<List<OwnerSite>> fetchSites();
+  Future<void> updateSite({
+    required String siteId,
+    required String name,
+    required String timeZone,
+    required String guestWifiName,
+  });
   Future<OwnerSite> fetchSite(String siteId);
   Future<List<OwnerAccessPoint>> fetchSiteAccessPoints(String siteId);
   Future<OwnerAccessPoint> fetchAccessPoint({
@@ -224,6 +234,9 @@ class OwnerRouter {
     this.model,
     this.guestReadiness,
     this.lastSeenAt,
+    this.reporting,
+    this.activeSessionCount,
+    this.guestWifiName,
     this.alreadyRegistered = false,
   });
 
@@ -234,6 +247,9 @@ class OwnerRouter {
   final String? model;
   final String? guestReadiness;
   final DateTime? lastSeenAt;
+  final bool? reporting;
+  final int? activeSessionCount;
+  final String? guestWifiName;
   final bool alreadyRegistered;
 }
 
@@ -271,6 +287,9 @@ class RouterOnboarding {
     required this.status,
     required this.connectionConfigured,
     this.automaticSetupAvailable,
+    this.guestSetupAvailable = false,
+    this.guestVerified = false,
+    this.testCode,
     this.managementIp,
     this.expiresAt,
     this.lastErrorCode,
@@ -281,10 +300,20 @@ class RouterOnboarding {
   final String status;
   final bool connectionConfigured;
   final bool? automaticSetupAvailable;
+  final bool guestSetupAvailable;
+  final bool guestVerified;
+  final String? testCode;
   final String? managementIp;
   final String? expiresAt;
   final String? lastErrorCode;
   final String? command;
+}
+
+abstract interface class GuestSetupRepository {
+  Future<RouterOnboarding> prepareGuestSetup(
+    String routerId, {
+    required bool pairing,
+  });
 }
 
 abstract interface class RouterSetupRepository {
@@ -344,6 +373,7 @@ class OwnerWifiPlan {
     this.bandwidthProfileId,
     this.siteName,
     this.bandwidthProfileName,
+    this.voucherIssuanceEnabled = false,
     this.accessChannel = 'BOTH',
     this.detailTitle,
   });
@@ -358,8 +388,84 @@ class OwnerWifiPlan {
   final String? bandwidthProfileId;
   final String? siteName;
   final String? bandwidthProfileName;
+  final bool voucherIssuanceEnabled;
   final String accessChannel;
   final String? detailTitle;
+}
+
+enum GatewayAction { connect, disable, enable, disconnect }
+
+class CustomerPaymentSettings {
+  const CustomerPaymentSettings({
+    required this.id,
+    required this.status,
+    required this.canManage,
+    required this.enabled,
+    required this.paymentConfirmed,
+    required this.vouchers,
+    required this.canIssue,
+  });
+
+  final String? id;
+  final String status;
+  final bool canManage, enabled, paymentConfirmed, vouchers, canIssue;
+
+  factory CustomerPaymentSettings.fromJson(Map<String, Object?> json) {
+    final gateway = json['gateway'];
+    if (gateway is! Map<String, Object?> ||
+        json['default_provider'] != 'PALMPESA' ||
+        json['payment_method'] != 'MOBILE_MONEY' ||
+        gateway['enabled'] is! bool ||
+        gateway['payment_confirmed'] is! bool ||
+        gateway['can_manage'] is! bool ||
+        json['voucher_enabled'] is! bool ||
+        json['voucher_available'] is! bool ||
+        !const {
+          'DISCONNECTED',
+          'READY',
+          'UNAVAILABLE',
+          'PENDING_APPROVAL',
+          'PAUSED',
+          'REPLACE_KEYS',
+        }.contains(gateway['status']) ||
+        (gateway['status'] == 'DISCONNECTED'
+            ? gateway['id'] != null
+            : (gateway['id'] is! String ||
+                  (gateway['id'] as String).isEmpty)) ||
+        (gateway['status'] == 'READY') != json['online_payment_enabled'] ||
+        (gateway['status'] == 'READY' && gateway['enabled'] != true)) {
+      throw const OwnerRepositoryException('integrationsLoadFailed');
+    }
+    return CustomerPaymentSettings(
+      id: gateway['id'] as String?,
+      status: gateway['status'] as String,
+      enabled: gateway['enabled'] == true,
+      canManage: gateway['can_manage'] == true,
+      paymentConfirmed: gateway['payment_confirmed'] == true,
+      vouchers: json['voucher_enabled'] == true,
+      canIssue: json['voucher_available'] == true,
+    );
+  }
+}
+
+abstract interface class CustomerPaymentsRepository {
+  Future<CustomerPaymentSettings> customerPayments({bool? vouchers});
+  Future<CustomerPaymentSettings> changeGuestGateway({
+    required GatewayAction action,
+    required String? gatewayId,
+    required String password,
+    String? token,
+    String? signingSecret,
+  });
+}
+
+abstract interface class VoucherIssuer {
+  Future<OwnerVoucherBatch> issueBatch(OwnerWifiPlan plan, int quantity);
+  Future<Map<String, Object?>> voucherPreference({bool? enabled});
+}
+
+abstract interface class PlanEditor {
+  Future<OwnerWifiPlan> editPlan(String id, Map<String, Object?> values);
 }
 
 abstract interface class WifiPlanRepository {
@@ -414,6 +520,8 @@ abstract interface class BandwidthRepository {
 }
 
 class OwnerVoucherBatch {
+  static const sizes = [20, 30, 60, 100];
+
   const OwnerVoucherBatch({
     required this.batchId,
     required this.siteId,
@@ -769,6 +877,7 @@ class RenewalPreview {
     required this.paymentMethod,
     this.phone,
     this.pendingRenewalId,
+    this.billingInterval,
   });
 
   final String invoiceId;
@@ -780,6 +889,7 @@ class RenewalPreview {
   final String paymentMethod;
   final String? phone;
   final String? pendingRenewalId;
+  final String? billingInterval;
 }
 
 class RenewalStatus {
@@ -802,6 +912,10 @@ class RenewalStatus {
   final String? providerStatus;
   final String? failureReason;
   final DateTime? validUntil;
+
+  bool get activated =>
+      paymentStatus == 'CONFIRMED' && entitlementStatus == 'ACTIVE';
+  bool get resolved => activated || paymentStatus == 'FAILED';
 }
 
 abstract interface class SubscriptionRepository {
@@ -873,8 +987,15 @@ class OwnerSession {
     required this.expiresAt,
     required this.remainingSeconds,
     this.passName,
+    this.durationSeconds,
+    this.routerId,
+    this.bytesIn,
+    this.bytesOut,
   });
 
+  final String? routerId;
+  final int? bytesIn;
+  final int? bytesOut;
   final String sessionId;
   final String siteId;
   final String status;
@@ -883,6 +1004,7 @@ class OwnerSession {
   final DateTime? expiresAt;
   final int remainingSeconds;
   final String? passName;
+  final int? durationSeconds;
 }
 
 /// Development fixtures shaped around the proposed owner API handoff.
@@ -1313,6 +1435,14 @@ class FixtureOwnerRepository
   ];
 
   @override
+  Future<void> updateSite({
+    required String siteId,
+    required String name,
+    required String timeZone,
+    required String guestWifiName,
+  }) async {}
+
+  @override
   Future<OwnerSite> fetchSite(String siteId) async => OwnerSite(
     siteId: siteId,
     name: siteId.contains('sinza') ? 'Sinza' : 'Mikocheni',
@@ -1693,7 +1823,12 @@ class FixtureOwnerRepository
     required String idempotencyKey,
   }) async {
     final snapshot = RouterActionSnapshot(
-      requestId: idempotencyKey,
+      requestId: switch (action) {
+        'PAUSE_GUEST_WIFI' => 'DEMO-ACT-042',
+        'RESUME_GUEST_WIFI' => 'DEMO-ACT-045',
+        'REBOOT' => 'DEMO-ACT-043',
+        _ => idempotencyKey,
+      },
       action: action,
       status: 'REQUESTED',
       safeSummary: 'Action request recorded; awaiting router confirmation.',
@@ -1707,11 +1842,23 @@ class FixtureOwnerRepository
     required String requestId,
   }) async => RouterActionSnapshot(
     requestId: requestId,
-    action: requestId == 'DEMO-ACT-044' ? 'SHUTDOWN' : 'REBOOT',
-    status: 'UNVERIFIED',
+    action: switch (requestId) {
+      'DEMO-ACT-042' => 'PAUSE_GUEST_WIFI',
+      'DEMO-ACT-044' => 'SHUTDOWN',
+      'DEMO-ACT-045' => 'RESUME_GUEST_WIFI',
+      _ => 'REBOOT',
+    },
+    status:
+        const {
+          'DEMO-ACT-042',
+          'DEMO-ACT-043',
+          'DEMO-ACT-045',
+        }.contains(requestId)
+        ? 'CONFIRMED'
+        : 'UNVERIFIED',
     safeSummary: requestId == 'DEMO-ACT-044'
         ? 'Loss of contact cannot confirm shutdown.'
-        : 'Action status could not be verified.',
+        : 'Demonstration action.',
     requestedAt: requestId == 'DEMO-ACT-044' ? '11:05 EAT' : '10:11 EAT',
   );
 
@@ -1937,6 +2084,10 @@ class FixtureOwnerRepository
 /// fixtures stay available only to widget tests that inject them explicitly.
 class ApiOwnerRepository
     implements
+        GuestSetupRepository,
+        CustomerPaymentsRepository,
+        VoucherIssuer,
+        PlanEditor,
         AuthRepository,
         DashboardRepository,
         SubscriptionRepository,
@@ -1954,7 +2105,150 @@ class ApiOwnerRepository
 
   final OwnerApiClient _api;
 
+  @override
+  Future<CustomerPaymentSettings> customerPayments({bool? vouchers}) async =>
+      CustomerPaymentSettings.fromJson(
+        await voucherPreference(enabled: vouchers),
+      );
+
+  @override
+  Future<CustomerPaymentSettings> changeGuestGateway({
+    required GatewayAction action,
+    required String? gatewayId,
+    required String password,
+    String? token,
+    String? signingSecret,
+  }) async {
+    try {
+      final json = await _api.postCredentials(
+        '$_prefix/payment-preferences/guest-sales/gateway',
+        {
+          'action': action.name,
+          'gateway_id': gatewayId,
+          'current_password': password,
+          if (action == GatewayAction.connect) ...{
+            'api_token': token?.trim(),
+            if (signingSecret?.trim().isNotEmpty == true)
+              'signing_secret': signingSecret!.trim(),
+          },
+        },
+      );
+      final settings = CustomerPaymentSettings.fromJson(json);
+      final matches = switch (action) {
+        GatewayAction.connect =>
+          settings.id != null && settings.id != gatewayId,
+        GatewayAction.enable => settings.id == gatewayId && settings.enabled,
+        GatewayAction.disable => settings.id == gatewayId && !settings.enabled,
+        GatewayAction.disconnect => settings.id == null,
+      };
+      if (!matches) {
+        throw const OwnerRepositoryException(
+          'integrationsLoadFailed',
+          apiCode: 'GATEWAY_CHANGED',
+        );
+      }
+      return settings;
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>> voucherPreference({bool? enabled}) async {
+    const path = '$_prefix/payment-preferences/guest-sales';
+    try {
+      return enabled == null
+          ? await _api.get(path)
+          : await _api.patch(
+              path,
+              body: {
+                'default_provider': 'PALMPESA',
+                'payment_method': 'MOBILE_MONEY',
+                'voucher_enabled': enabled,
+              },
+            );
+    } on OwnerApiException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  String _batchKey(String site, String plan, int count) =>
+      'ws_batch_${site}_${plan}_$count';
+
+  @override
+  Future<OwnerVoucherBatch> issueBatch(OwnerWifiPlan plan, int quantity) async {
+    if (!plan.enabled ||
+        !plan.voucherIssuanceEnabled ||
+        !OwnerVoucherBatch.sizes.contains(quantity)) {
+      throw const OwnerRepositoryException(
+        'voucherGenerationUnavailableMessage',
+      );
+    }
+    final key = _batchKey(plan.siteId, plan.planId, quantity);
+    try {
+      final saved = await _api.pendingBatch(key);
+      if (saved != null && saved.startsWith('batch:')) {
+        return await fetchVoucherBatch(saved.substring(6));
+      }
+      final random = math.Random.secure();
+      final requestId =
+          saved ??
+          List.generate(
+            24,
+            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
+      await _api.rememberBatch(key, requestId);
+      final receipt = _voucherBatch(
+        await _api.post(
+          '$_prefix/voucher-batches',
+          headers: {'Idempotency-Key': requestId},
+          body: {
+            'site_id': plan.siteId,
+            'plan_id': plan.planId,
+            'quantity': quantity,
+          },
+        ),
+      );
+      if (receipt.siteId != plan.siteId ||
+          receipt.planId != plan.planId ||
+          receipt.requestedQuantity != quantity ||
+          receipt.batchId.isEmpty) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      await _api.rememberBatch(key, 'batch:${receipt.batchId}');
+      return receipt;
+    } on OwnerApiException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
+  @override
+  Future<OwnerWifiPlan> editPlan(String id, Map<String, Object?> values) async {
+    try {
+      return _wifiPlan(await _api.patch('$_prefix/plans/$id', body: values));
+    } on OwnerApiException catch (e) {
+      throw _mapError(e);
+    }
+  }
+
   static const _prefix = '/api/v1/owner';
+
+  @override
+  Future<RouterOnboarding> prepareGuestSetup(
+    String routerId, {
+    required bool pairing,
+  }) async {
+    try {
+      final path = pairing ? 'onboarding' : 'guest-setup';
+      final result = await _api.post(
+        '$_prefix/routers/$routerId/$path',
+        body: pairing ? {'guest_setup': true} : {'confirmed': true},
+      );
+      return _routerOnboarding(result);
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
 
   @override
   Future<List<OwnerBandwidthProfile>> fetchBandwidthProfiles() async {
@@ -2556,6 +2850,33 @@ class ApiOwnerRepository
   }
 
   @override
+  Future<void> updateSite({
+    required String siteId,
+    required String name,
+    required String timeZone,
+    required String guestWifiName,
+  }) async {
+    try {
+      final result = await _api.patch(
+        '$_prefix/sites/$siteId',
+        body: {
+          'name': name,
+          'time_zone': timeZone,
+          'guest_wifi_name': guestWifiName,
+        },
+      );
+      if (result['site_id'] != siteId ||
+          result['name'] != name ||
+          result['time_zone'] != timeZone ||
+          result['guest_wifi_name'] != guestWifiName) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
   Future<OwnerSite> fetchSite(String siteId) async {
     try {
       final result = await _api.get('$_prefix/sites/$siteId');
@@ -2564,8 +2885,19 @@ class ApiOwnerRepository
           : result;
       final routerRecords = result['routers'];
       final apRecords = result['access_points'];
+      if (site['site_id'] != siteId ||
+          [routerRecords, apRecords]
+              .whereType<List>()
+              .expand((items) => items)
+              .any(
+                (item) =>
+                    item is! Map ||
+                    (item['site_id'] != null && item['site_id'] != siteId),
+              )) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
       return OwnerSite(
-        siteId: site['site_id']?.toString() ?? siteId,
+        siteId: siteId,
         name: site['name']?.toString() ?? '',
         guestWifiName: site['guest_wifi_name']?.toString(),
         status: site['status']?.toString() ?? 'UNKNOWN',
@@ -2585,6 +2917,7 @@ class ApiOwnerRepository
                       siteId: record['site_id']?.toString() ?? siteId,
                       displayName: record['display_name']?.toString() ?? '',
                       model: record['model']?.toString(),
+                      reporting: record['reporting'] as bool?,
                       status:
                           record['private_reachability']?.toString() ??
                           'UNKNOWN',
@@ -2750,6 +3083,10 @@ class ApiOwnerRepository
       final result = await _api.get('$_prefix/routers/$routerId');
       return OwnerRouter(
         routerId: result['router_id']?.toString() ?? routerId,
+        model: result['model']?.toString(),
+        reporting: result['reporting'] as bool?,
+        activeSessionCount: _optionalCount(result['active_session_count']),
+        guestWifiName: result['guest_wifi_name']?.toString(),
         siteId: result['site_id']?.toString() ?? '',
         displayName: result['display_name']?.toString() ?? '',
         status: result['private_reachability']?.toString() ?? 'UNKNOWN',
@@ -3049,7 +3386,23 @@ class ApiOwnerRepository
   @override
   Future<OwnerVoucherBatch> fetchVoucherBatch(String batchId) async {
     try {
-      return _voucherBatch(await _api.get('$_prefix/voucher-batches/$batchId'));
+      final batch = _voucherBatch(
+        await _api.get('$_prefix/voucher-batches/$batchId'),
+      );
+      if (batch.batchId != batchId) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      final key = _batchKey(
+        batch.siteId,
+        batch.planId,
+        batch.requestedQuantity,
+      );
+      if ((batch.isReady && batch.voucherCount == batch.requestedQuantity ||
+              batch.status == 'FAILED') &&
+          await _api.pendingBatch(key) == 'batch:$batchId') {
+        await _api.forgetBatch(key);
+      }
+      return batch;
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -3279,15 +3632,30 @@ class ApiOwnerRepository
   @override
   Future<List<OwnerInvoice>> fetchInvoices() async {
     try {
-      final value = await _api.get(
-        '$_prefix/subscription/invoices',
-        query: const {'page': '1', 'per_page': '100'},
-      );
-      final data = value['data'] as List<Object?>? ?? const [];
-      return data
-          .whereType<Map<String, Object?>>()
-          .map(_invoice)
-          .toList(growable: false);
+      final invoices = <OwnerInvoice>[];
+      final ids = <String>{};
+      for (var page = 1; ; page++) {
+        final result = await _api.get(
+          '$_prefix/subscription/invoices',
+          query: {'page': '$page', 'per_page': '100'},
+        );
+        final data = result['data'];
+        final meta = _mapOf(result['meta']);
+        final last = _optionalCount(meta['last_page']) ?? 1;
+        if (data is! List ||
+            (data.isEmpty && page < last) ||
+            (_optionalCount(meta['current_page']) ?? page) != page) {
+          throw const OwnerRepositoryException('invalidApiResponse');
+        }
+        for (final item in data) {
+          final invoice = _invoice(_mapOf(item));
+          if (invoice.invoiceId.isEmpty || !ids.add(invoice.invoiceId)) {
+            throw const OwnerRepositoryException('invalidApiResponse');
+          }
+          invoices.add(invoice);
+        }
+        if (page >= last) return invoices;
+      }
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -3542,6 +3910,7 @@ class ApiOwnerRepository
   Future<DashboardSnapshot> fetchDashboard(OwnerProfile owner) async {
     try {
       final dashboard = await _api.get('$_prefix/dashboard');
+      final totals = _dashboardTotals(dashboard['today']);
       final routerSummary = _mapOf(dashboard['router_summary']);
       final subscription = _mapOf(dashboard['subscription']);
       final setupProgress = _mapOf(dashboard['setup_progress']);
@@ -3562,14 +3931,17 @@ class ApiOwnerRepository
         connectedSessions: connectedSessions,
         routersOnline: _integer(routerSummary['online']),
         routersTotal: _integer(routerSummary['total']),
-        wifiSalesTzs: null,
-        passesIssued: null,
-        salesBySite: null,
+        wifiSalesTzs: totals?.amount,
+        passesIssued: totals?.passes,
+        salesBySite: totals?.sites,
+        salesRestricted:
+            dashboard.containsKey('today') && dashboard['today'] == null,
         attentionRouter: null,
         updatedMinutesAgo: updatedMinutesAgo,
         subscriptionStatus: subscription['status']?.toString() ?? 'PENDING',
         siteCount: _integer(dashboard['site_count']),
         staleRouterCount: _integer(routerSummary['stale']),
+        nextSetupStep: setupProgress['next_step'] as String?,
         setupComplete: setupProgress.isEmpty
             ? null
             : setupProgress['status'] == 'COMPLETE',
@@ -3590,6 +3962,14 @@ class ApiOwnerRepository
           .whereType<Map<String, Object?>>()
           .map(
             (session) => OwnerSession(
+              routerId: session['router_id']?.toString(),
+              durationSeconds: _optionalCount(session['duration_seconds']),
+              bytesIn: session['bytes_in'] == null
+                  ? null
+                  : _integer(session['bytes_in']),
+              bytesOut: session['bytes_out'] == null
+                  ? null
+                  : _integer(session['bytes_out']),
               sessionId: session['session_id']?.toString() ?? '',
               siteId: session['site_id']?.toString() ?? '',
               status: session['status']?.toString() ?? 'UNKNOWN',
@@ -3611,6 +3991,11 @@ class ApiOwnerRepository
   }
 
   OwnerSession _sessionFromJson(Map<String, Object?> session) => OwnerSession(
+    routerId: session['router_id']?.toString(),
+    bytesIn: session['bytes_in'] == null ? null : _integer(session['bytes_in']),
+    bytesOut: session['bytes_out'] == null
+        ? null
+        : _integer(session['bytes_out']),
     sessionId: session['session_id']?.toString() ?? '',
     siteId: session['site_id']?.toString() ?? '',
     status: session['status']?.toString() ?? 'UNKNOWN',
@@ -3664,6 +4049,43 @@ class ApiOwnerRepository
     }
   }
 
+  // Keep a missing or inconsistent summary distinct from a confirmed quiet day.
+  static ({int amount, int passes, List<SiteSales> sites})? _dashboardTotals(
+    Object? value,
+  ) {
+    if (value
+        case {
+          'currency': 'TZS',
+          'confirmed_amount': int amount,
+          'passes_issued': int passes,
+          'sales_by_site': List<Object?> rows,
+        }
+        when amount >= 0 && passes >= 0) {
+      final sites = <SiteSales>[];
+      final ids = <String>{};
+      var sum = 0;
+      for (final row in rows) {
+        if (row
+            case {
+              'site_id': String id,
+              'name': String name,
+              'amount': int total,
+            }
+            when id.isNotEmpty &&
+                name.trim().isNotEmpty &&
+                total >= 0 &&
+                ids.add(id)) {
+          sites.add(SiteSales(name: name, amountTzs: total));
+          sum += total;
+        } else {
+          return null;
+        }
+      }
+      if (sum == amount) return (amount: amount, passes: passes, sites: sites);
+    }
+    return null;
+  }
+
   Future<int?> _previewTotal(String path) async {
     try {
       final result = await _api.get(
@@ -3673,7 +4095,9 @@ class ApiOwnerRepository
       final meta = _mapOf(result['meta']);
       return meta['total'] is num ? (meta['total']! as num).toInt() : null;
     } on OwnerApiException catch (error) {
-      if (error.statusCode == 403) {
+      if (error.statusCode == 403 ||
+          error.statusCode == 0 ||
+          error.statusCode >= 500) {
         return null;
       }
       rethrow;
@@ -3814,6 +4238,7 @@ class ApiOwnerRepository
         paymentMethod: value['payment_method']?.toString() ?? 'MOBILE_MONEY',
         phone: value['phone']?.toString(),
         pendingRenewalId: value['pending_renewal_id']?.toString(),
+        billingInterval: value['billing_interval']?.toString(),
       );
 
   static RenewalStatus _renewal(Map<String, Object?> value) => RenewalStatus(
@@ -3860,6 +4285,9 @@ class ApiOwnerRepository
         status: value['status']?.toString() ?? 'NOT_STARTED',
         connectionConfigured: value['connection_configured'] == true,
         automaticSetupAvailable: value['automatic_setup_available'] as bool?,
+        guestSetupAvailable: value['guest_setup_available'] == true,
+        guestVerified: value['guest_verified'] == true,
+        testCode: value['test_code']?.toString(),
         managementIp: value['management_ip']?.toString(),
         expiresAt: value['expires_at']?.toString(),
         lastErrorCode: value['last_error_code']?.toString(),
@@ -3882,6 +4310,7 @@ class ApiOwnerRepository
     currency: value['currency']?.toString() ?? 'TZS',
     durationSeconds: _integer(value['duration_seconds']),
     enabled: value['enabled'] == true,
+    voucherIssuanceEnabled: value['voucher_issuance_enabled'] == true,
     bandwidthProfileId: value['bandwidth_profile_id']?.toString(),
     siteName: value['site_name']?.toString(),
     bandwidthProfileName: value['bandwidth_profile_name']?.toString(),

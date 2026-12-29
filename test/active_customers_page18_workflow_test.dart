@@ -92,7 +92,9 @@ void main() {
         final fixture = _SessionsFixture();
         await openPage(tester, fixture, language: language, mode: mode);
         expect(
-          find.text(language == 'en' ? 'Active customers' : 'Wateja walio hai'),
+          find.text(
+            language == 'en' ? 'Connected customers' : 'Wateja waliounganishwa',
+          ),
           findsOneWidget,
         );
         expect(find.textContaining('G-104'), findsOneWidget);
@@ -102,16 +104,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(fixture.detailReads, 1);
         expect(
-          find.text(language == 'en' ? 'Access method' : 'Njia ya ufikiaji'),
+          find.text(language == 'en' ? 'Access method' : 'Njia ya kuingia'),
           findsOneWidget,
         );
-        await tester.tap(
-          find.text(
-            language == 'en'
-                ? 'Back to active customers'
-                : 'Rudi kwa wateja walio hai',
-          ),
-        );
+        await tester.tap(find.text(language == 'en' ? 'Done' : 'Maliza'));
         await tester.pumpAndSettle();
         expect(find.textContaining('G-118'), findsOneWidget);
         expect(fixture.listReads, 1);
@@ -124,7 +120,7 @@ void main() {
   ) async {
     final fixture = _SessionsFixture();
     await openPage(tester, fixture);
-    await tester.tap(find.text('Filter sessions').first);
+    await tester.tap(find.byIcon(Icons.tune_rounded));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Online payment'));
     await tester.pumpAndSettle();
@@ -143,7 +139,7 @@ void main() {
     await tester.tap(find.textContaining('G-104'));
     await tester.pumpAndSettle();
     expect(find.text('Session details could not be loaded.'), findsOneWidget);
-    await tester.tap(find.text('Back to active customers'));
+    await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.textContaining('G-104'), findsOneWidget);
   });

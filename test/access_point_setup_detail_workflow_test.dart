@@ -139,12 +139,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mikocheni').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add router or access point'));
+    await tester.ensureVisible(find.text('Add device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add device'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Access point').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
-    await tester.pumpAndSettle();
+
     expect(find.text('Add access point'), findsOneWidget);
   }
 
@@ -158,26 +159,22 @@ void main() {
 
   testWidgets('07B Cancel returns to the device chooser', (tester) async {
     await openSetup(tester, _ApFixture());
-    await tester.tap(find.text('Cancel').last);
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Add a device'), findsOneWidget);
-    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Add device'), findsOneWidget);
+    expect(find.text('MikroTik router'), findsOneWidget);
   });
 
   testWidgets('07B uncertain save blocks changed AP details', (tester) async {
     final fixture = _ApFixture(failFirst: true);
     await openSetup(tester, fixture);
     await fillSetup(tester);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Save and check support'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
     await tester.pumpAndSettle();
     expect(fixture.keys, hasLength(1));
 
     await tester.enterText(find.byType(TextField).first, 'Different AP');
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Save and check support'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
     await tester.pumpAndSettle();
     expect(fixture.keys, hasLength(1));
     tester.testTextInput.hide();
@@ -187,10 +184,10 @@ void main() {
       find.textContaining('The previous save may have registered'),
       findsOneWidget,
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Back to location'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Back to Mikocheni'));
     await tester.pumpAndSettle();
     expect(find.text('Mikocheni'), findsWidgets);
-    expect(find.text('Add router or access point'), findsOneWidget);
+    expect(find.text('Add device'), findsOneWidget);
   });
 
   testWidgets('07B retry reuses key; 07D and 07C return to site', (
@@ -199,30 +196,26 @@ void main() {
     final fixture = _ApFixture(failFirst: true);
     await openSetup(tester, fixture);
     await fillSetup(tester);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Save and check support'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Save and check support'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
     await tester.pumpAndSettle();
     expect(fixture.keys, hasLength(2));
     expect(fixture.keys.last, fixture.keys.first);
     expect(fixture.names, ['Test AP', 'Test AP']);
-    expect(find.text('Access point added'), findsOneWidget);
-    expect(find.text('Monitoring not available yet'), findsOneWidget);
+    expect(find.text('Access point saved'), findsOneWidget);
+    expect(find.text('Monitoring unavailable'), findsOneWidget);
 
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Check monitoring status'),
-    );
+    await tester.tap(find.text('Monitoring unavailable'));
     await tester.pumpAndSettle();
-    expect(find.text('Status unknown'), findsWidgets);
-    await tester.tap(find.text('Back to site').last);
+    expect(find.text('Not reported'), findsWidgets);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back to Mikocheni'));
     await tester.pumpAndSettle();
     expect(find.text('Mikocheni'), findsWidgets);
-    expect(find.text('Add router or access point'), findsOneWidget);
-    expect(find.text('Access point added'), findsNothing);
+    expect(find.text('Add device'), findsOneWidget);
+    expect(find.text('Access point saved'), findsNothing);
   });
 
   testWidgets('07B holds fields and Back during a pending save', (
@@ -231,9 +224,7 @@ void main() {
     final fixture = _PendingApFixture();
     await openSetup(tester, fixture);
     await fillSetup(tester);
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Save and check support'),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save access point'));
     await tester.pump();
     expect(fixture.calls, 1);
     expect(
@@ -260,7 +251,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Access point added'), findsOneWidget);
+    expect(find.text('Access point saved'), findsOneWidget);
   });
 
   testWidgets('07C fresh API status replaces stale list status', (
@@ -301,7 +292,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(fixture.reads, 1);
-    expect(find.text('Mikocheni · Status unknown'), findsOneWidget);
+    expect(find.text('Not reported'), findsOneWidget);
     expect(find.text('Reporting normally'), findsNothing);
     expect(find.textContaining('99.2%'), findsNothing);
   });
@@ -339,7 +330,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(fixture.reads, 2);
-    expect(find.text('Mikocheni · Status unknown'), findsOneWidget);
+    expect(find.text('Not reported'), findsOneWidget);
   });
 
   for (final language in ['en', 'sw']) {
@@ -356,10 +347,24 @@ void main() {
           language: language,
           mode: mode,
         );
-        expect(find.text(strings.text('addAccessPoint')), findsOneWidget);
-        expect(find.text(strings.text('deviceLabel')), findsOneWidget);
-        expect(find.text(strings.text('monitoringDevice')), findsOneWidget);
-        expect(find.text(strings.text('saveAndCheckSupport')), findsOneWidget);
+        expect(
+          find.text(
+            language == 'en' ? 'Add access point' : 'Ongeza kifaa cha Wi-Fi',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Device name' : 'Jina la kifaa'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Device type' : 'Aina ya kifaa'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Save access point' : 'Hifadhi kifaa'),
+          findsOneWidget,
+        );
         await tester.enterText(find.byType(TextField).first, 'Test AP');
         await tester.tap(find.byType(DropdownButtonFormField<String>));
         await tester.pumpAndSettle();
@@ -368,23 +373,31 @@ void main() {
         await tester.tap(
           find.widgetWithText(
             FilledButton,
-            strings.text('saveAndCheckSupport'),
+            language == 'en' ? 'Save access point' : 'Hifadhi kifaa',
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text(strings.text('accessPointAdded')), findsOneWidget);
         expect(
-          find.text(strings.text('monitoringNotAvailableYet')),
+          find.text(
+            language == 'en' ? 'Access point saved' : 'Kifaa kimehifadhiwa',
+          ),
           findsOneWidget,
         );
         expect(
-          find.text(strings.text('checkMonitoringStatus')),
+          find.text(
+            language == 'en'
+                ? 'Monitoring unavailable'
+                : 'Ufuatiliaji haupatikani',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Back to Mikocheni' : 'Rudi Mikocheni'),
           findsOneWidget,
         );
       });
 
       testWidgets('07C unknown status renders $language $mode', (tester) async {
-        final strings = AppStrings(Locale(language));
         await openDirect(
           tester,
           page: const AccessPointDetailPage(
@@ -401,10 +414,19 @@ void main() {
           language: language,
           mode: mode,
         );
-        expect(find.text(strings.text('apStatusUnknown')), findsOneWidget);
-        expect(find.text(strings.text('sevenDayView')), findsOneWidget);
-        expect(find.text(strings.text('viewEventHistory')), findsOneWidget);
-        expect(find.text(strings.text('backToSite')), findsOneWidget);
+        expect(
+          find.text(language == 'en' ? 'Not reported' : 'Hakuna taarifa'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Uptime' : 'Muda wa huduma'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(language == 'en' ? 'Event history' : 'Historia ya matukio'),
+          findsOneWidget,
+        );
+        expect(find.byType(BackButton), findsOneWidget);
         expect(find.textContaining('99.2%'), findsNothing);
       });
     }

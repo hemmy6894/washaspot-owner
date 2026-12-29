@@ -147,14 +147,14 @@ void main() {
         final api = _HistoryApi();
         await _open(tester, api, language: language, mode: mode);
         expect(find.byType(RouterActionHistoryPage), findsOneWidget);
-        expect(find.textContaining('request-043'), findsOneWidget);
-        expect(find.textContaining('request-044'), findsOneWidget);
-        expect(find.byType(NavigationBar), findsOneWidget);
-        await tester.tap(find.byType(FilledButton));
+        expect(find.byKey(const ValueKey('request-043')), findsOneWidget);
+        expect(find.byKey(const ValueKey('request-044')), findsOneWidget);
+        expect(find.byType(BackButton), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('request-044')));
         await tester.pumpAndSettle();
         expect(find.byType(RouterActionDetailPage), findsOneWidget);
-        expect(find.textContaining('request-044'), findsOneWidget);
-        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(find.text('request-044'), findsOneWidget);
+        expect(find.byType(BackButton), findsOneWidget);
         expect(api.writes, 0);
         await tester.tap(find.byType(FilledButton));
         await tester.pumpAndSettle();
@@ -175,17 +175,13 @@ void main() {
     final api = _HistoryApi()..denied = true;
     await _open(tester, api);
     expect(find.text('Router action history is unavailable'), findsOneWidget);
-    expect(find.textContaining('request-044'), findsNothing);
+    expect(find.byKey(const ValueKey('request-044')), findsNothing);
     api.denied = false;
     api.empty = true;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('No router actions have been requested.'), findsOneWidget);
-    expect(find.byType(FilledButton), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    expect(find.byType(FilledButton), findsNothing);
     expect(api.writes, 0);
   });
 
@@ -194,7 +190,7 @@ void main() {
       ..wrongStatusId = true
       ..status = 'CONFIRMED';
     await _open(tester, api);
-    await tester.tap(find.byType(FilledButton));
+    await tester.tap(find.byKey(const ValueKey('request-044')));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(FilledButton));
     await tester.pumpAndSettle();
@@ -261,11 +257,14 @@ void main() {
     testWidgets('17B presents returned ${outcome.key} status', (tester) async {
       final api = _HistoryApi()..status = outcome.key;
       await _open(tester, api);
-      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byKey(const ValueKey('request-044')));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(FilledButton));
       await tester.pumpAndSettle();
-      expect(find.text(outcome.value), findsOneWidget);
+      expect(
+        find.text(outcome.value),
+        outcome.key == 'CONFIRMED' ? findsNWidgets(2) : findsOneWidget,
+      );
       expect(api.statusReads, 1);
       expect(api.writes, 0);
     });

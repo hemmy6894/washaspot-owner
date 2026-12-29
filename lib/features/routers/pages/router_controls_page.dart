@@ -1,721 +1,154 @@
+import '../../sites/location_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 import 'router_action_history_page.dart';
-import 'router_detail_page.dart';
-
-enum _ControlAction { pause, reboot, shutdown }
-
-Widget _sitesNavigation(BuildContext context) => OwnerBottomNavigation(
-  selectedIndex: 1,
-  hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-  onDestinationSelected: (index) {
-    final app = context.read<AppController>();
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    app.requestTab(index);
-  },
-);
 
 class RouterControlsPage extends StatelessWidget {
   const RouterControlsPage({super.key, required this.router});
-
   final RouterSummary router;
-
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final routerTitle = router.name.replaceFirst(
-      'Router',
-      strings.text('router'),
-    );
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: strings.text('routerControls'),
-        showDivider: true,
-      ),
-      bottomNavigationBar: _sitesNavigation(context),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 5, 18, 18),
-                children: [
-                  Text(
-                    '$routerTitle · ${router.site}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Column(
-                      children: [
-                        _ActionRow(
-                          title: strings.text('pauseWifi'),
-                          detail: strings.text('pauseWifiDetail'),
-                          onTap: () =>
-                              _openAction(context, _ControlAction.pause),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        _ActionRow(
-                          title: strings.text('rebootRouter'),
-                          detail: strings.text('rebootRouterDetail'),
-                          onTap: () =>
-                              _openAction(context, _ControlAction.reboot),
-                        ),
-                        const Divider(height: 1, indent: 16, endIndent: 16),
-                        _ActionRow(
-                          title: strings.text('shutdownRouter'),
-                          detail: strings.text('stagingOnly'),
-                          onTap: () =>
-                              _openAction(context, _ControlAction.shutdown),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: Column(
-                children: [
-                  PrimaryButton(
-                    label: strings.text('reviewPause'),
-                    onPressed: () => _openAction(context, _ControlAction.pause),
-                  ),
-                  const SizedBox(height: 5),
-                  SecondaryTextButton(
-                    label: strings.text('reviewRebootOrShutdown'),
-                    onPressed: () => _chooseRebootOrShutdown(context, strings),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    final u = LocationLayout(context);
+    Future<void> open(String action) async {
+      final sent = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => RouterActionReview(router: router, action: action),
         ),
-      ),
-    );
-  }
+      );
+      if (sent == true && context.mounted) Navigator.maybePop(context);
+    }
 
-  void _openAction(BuildContext context, _ControlAction action) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(),
-      builder: (_) => _RouterActionSheet(router: router, action: action),
-    );
-  }
-
-  void _chooseRebootOrShutdown(BuildContext context, AppStrings strings) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: Text(strings.text('rebootRouter')),
-                subtitle: Text(strings.text('rebootRouterDetail')),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _openAction(context, _ControlAction.reboot);
-                },
-              ),
-              ListTile(
-                title: Text(strings.text('shutdownRouter')),
-                subtitle: Text(strings.text('stagingOnly')),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _openAction(context, _ControlAction.shutdown);
-                },
-              ),
-            ],
+    return u.page(
+      u.controls,
+      [
+        u.contextRow('${router.site}  ·  ${router.name}'),
+        u.gap(18),
+        u.group([
+          u.item(
+            Icons.pause_rounded,
+            u.l('Pause guest Wi-Fi', 'Sitisha Wi-Fi'),
+            u.l('Stop new guest sign-ins.', 'Zuia wageni wapya kuingia.'),
+            onTap: () => open('PAUSE_GUEST_WIFI'),
           ),
+          u.item(
+            Icons.restart_alt_rounded,
+            u.l('Restart router', 'Anzisha ruta upya'),
+            u.l('Disconnects guests briefly.', 'Wateja watakatika kwa muda.'),
+            onTap: () => open('REBOOT'),
+          ),
+          u.item(
+            Icons.power_settings_new_rounded,
+            u.l('Shut down', 'Zima ruta'),
+            u.l('Test environment only', 'Majaribio pekee'),
+            red: true,
+            onTap: () => open('SHUTDOWN'),
+          ),
+        ]),
+        u.gap(25),
+        u.h(u.l('Activity', 'Shughuli')),
+        u.gap(11),
+        u.group([
+          u.item(
+            Icons.history,
+            u.history,
+            u.l('Requests and results', 'Maombi na matokeo'),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => RouterActionHistoryPage(
+                  router: router,
+                  backToRouterDepth: 2,
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ],
+      actions: [
+        u.secondary(
+          u.routerDetail,
+          onPressed: () => Navigator.maybePop(context),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _ActionRow extends StatelessWidget {
-  const _ActionRow({
-    required this.title,
-    required this.detail,
-    required this.onTap,
+class RouterActionReview extends StatefulWidget {
+  const RouterActionReview({
+    super.key,
+    required this.router,
+    required this.action,
   });
-
-  final String title;
-  final String detail;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    title: Text(title),
-    subtitle: Text(detail),
-    trailing: const Icon(Icons.chevron_right_rounded),
-    onTap: onTap,
-  );
-}
-
-class _RouterActionSheet extends StatefulWidget {
-  const _RouterActionSheet({required this.router, required this.action});
-
   final RouterSummary router;
-  final _ControlAction action;
-
+  final String action;
   @override
-  State<_RouterActionSheet> createState() => _RouterActionSheetState();
+  State<RouterActionReview> createState() => _ReviewState();
 }
 
-class _RouterActionSheetState extends State<_RouterActionSheet> {
-  int _state = 0;
-  bool _routerMissing = false;
+class _ReviewState extends State<RouterActionReview> {
   bool _isWorking = false;
+  bool _identity = false;
+  final _code = TextEditingController();
+  bool get _demoShutdown =>
+      widget.action == 'SHUTDOWN' &&
+      widget.router.routerId?.startsWith('fixture-') == true &&
+      context.read<RouterActionRepository>() is FixtureOwnerRepository;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _previewShutdown() {
+    if (!_demoShutdown) return;
+    if (!_identity) {
+      setState(() => _identity = true);
+      return;
+    }
+    _code.clear();
+    setState(
+      () => _apiAction = RouterActionSnapshot(
+        requestId: 'DEMO-ACT-044',
+        action: 'SHUTDOWN',
+        status: _apiAction == null ? 'REQUESTED' : 'UNVERIFIED',
+        safeSummary: 'Test environment only',
+      ),
+    );
+  }
+
   RouterActionImpactPreview? _impactPreview;
   RouterActionSnapshot? _apiAction;
-  String? _apiRequestId;
-  String? _actionKey;
-  String? _errorMessage;
-
-  bool get _isPause => widget.action == _ControlAction.pause;
-  bool get _isReboot => widget.action == _ControlAction.reboot;
-  bool get _isApiAction =>
-      widget.router.routerId != null &&
-      context.read<AuthRepository>() is! FixtureOwnerRepository;
-
+  String? _apiRequestId, _actionKey, _errorMessage;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _isApiAction && widget.action != _ControlAction.shutdown) {
+      if (mounted &&
+          widget.action != 'SHUTDOWN' &&
+          widget.router.routerId != null) {
         _advanceApi(AppStrings.read(context));
       }
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final headline = _headline(strings);
-    final buttonText = _buttonText(strings);
-    final secondaryText = _secondaryText(strings);
-    return PopScope(
-      canPop: !_isWorking,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height,
-        child: Scaffold(
-          appBar: OwnerAppBar(
-            title: headline,
-            showDivider: true,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
-              onPressed: _isWorking ? null : () => Navigator.of(context).pop(),
-            ),
-          ),
-          bottomNavigationBar: _sitesNavigation(context),
-          body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(_subtitle(strings), style: theme.textTheme.bodySmall),
-                  if (_routerMissing) ...[
-                    const SizedBox(height: 10),
-                    NoticeCard(
-                      title: strings.text('routerActionErrorTitle'),
-                      message:
-                          _errorMessage ??
-                          strings.text('routerIntegrationUnavailable'),
-                      color: context.ownerColors.warning,
-                      surface: context.ownerColors.warningSurface,
-                      icon: Icons.info_outline_rounded,
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        const SizedBox(height: 8),
-                        if (_impactPreview != null && _apiAction == null)
-                          NoticeCard(
-                            title: strings.text('impactPreview'),
-                            message: _impactPreview!.impactCountVerified
-                                ? '${strings.text('affectedSessions')}: ${_impactPreview!.affectedActiveSessions}. ${_impactPreview!.warnings.join(' ')}'
-                                : '${strings.text('impactCountUnverified')} ${_impactPreview!.warnings.join(' ')}',
-                            color: context.ownerColors.warning,
-                            surface: context.ownerColors.warningSurface,
-                          ),
-                        if (_apiAction != null &&
-                            _apiAction!.status != 'UNVERIFIED' &&
-                            _apiAction!.status != 'FAILED')
-                          NoticeCard(
-                            title: strings.text(
-                              _apiAction!.status == 'CONFIRMED'
-                                  ? _isPause
-                                        ? 'pauseConfirmed'
-                                        : 'routerActionConfirmed'
-                                  : 'awaitingVerification',
-                            ),
-                            message: _apiAction!.safeSummary.isEmpty
-                                ? strings.text('doNotRepeatRequest')
-                                : _apiAction!.safeSummary,
-                            color: _apiAction!.status == 'CONFIRMED'
-                                ? context.ownerColors.success
-                                : context.ownerColors.warning,
-                            surface: _apiAction!.status == 'CONFIRMED'
-                                ? context.ownerColors.successSurface
-                                : context.ownerColors.warningSurface,
-                          ),
-                        if (_apiAction != null &&
-                            (_apiAction!.status == 'UNVERIFIED' ||
-                                _apiAction!.status == 'FAILED')) ...[
-                          _warningCard(
-                            strings.text('changeNotConfirmed'),
-                            strings.text('dontSendAgainUnknownOutcome'),
-                          ),
-                          const SizedBox(height: 10),
-                          _neutralCard(
-                            strings.text('whatToDoNext'),
-                            strings.text('checkSameRequestOnSite'),
-                          ),
-                        ],
-                        if (!_isApiAction || _apiAction == null)
-                          ..._stateContent(strings, theme),
-                      ],
-                    ),
-                  ),
-                  if (widget.action == _ControlAction.shutdown &&
-                      (_isApiAction || _state <= 1))
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.error,
-                          foregroundColor: theme.colorScheme.onError,
-                        ),
-                        onPressed: _isWorking ? null : () => _advance(strings),
-                        child: Text(buttonText),
-                      ),
-                    )
-                  else
-                    PrimaryButton(
-                      label: _isWorking ? strings.text('loading') : buttonText,
-                      onPressed: _isWorking ? null : () => _advance(strings),
-                    ),
-                  const SizedBox(height: 5),
-                  SecondaryTextButton(
-                    label: secondaryText,
-                    onPressed: _isWorking ? null : _secondaryAction,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _headline(AppStrings strings) {
-    if (_isApiAction) {
-      if (_apiAction?.status == 'CONFIRMED') {
-        return strings.text(
-          _isPause ? 'guestWifiPaused' : 'routerActionConfirmed',
-        );
-      }
-      if (_apiAction != null) {
-        return strings.text(
-          _apiAction!.status == 'FAILED' || _apiAction!.status == 'UNVERIFIED'
-              ? 'actionNotConfirmed'
-              : _isPause
-              ? 'pauseRequested'
-              : 'rebootRequested',
-        );
-      }
-      if (_apiRequestId != null) {
-        return strings.text(_isPause ? 'pauseRequested' : 'rebootRequested');
-      }
-      return strings.text(_isPause ? 'pauseWifiQuestion' : 'rebootQuestion');
-    }
-    if (_isPause) {
-      return switch (_state) {
-        0 => strings.text('pauseWifiQuestion'),
-        1 => strings.text('pauseRequested'),
-        2 => strings.text('guestWifiPaused'),
-        3 => strings.text('resumeGuestWifiQuestion'),
-        _ => strings.text('resumeRequested'),
-      };
-    }
-    if (_isReboot) {
-      return switch (_state) {
-        0 => strings.text('rebootQuestion'),
-        1 => strings.text('rebootRequested'),
-        _ => strings.text('routerBackOnline'),
-      };
-    }
-    return switch (_state) {
-      0 => strings.text('shutdownQuestion'),
-      1 => strings.text('verifyShutdownAccess'),
-      2 => strings.text('shutdownRequested'),
-      _ => strings.text('actionNotConfirmed'),
-    };
-  }
-
-  String _subtitle(AppStrings strings) {
-    if (_isApiAction) {
-      final requestId = _apiAction?.requestId;
-      return requestId == null
-          ? '${widget.router.name} · ${widget.router.site}'
-          : '${widget.router.name} · ${strings.text('requestIdLabel')}: $requestId';
-    }
-    if (_isPause && _state == 1) {
-      return strings.text('requestDemo042');
-    }
-    if (_isPause && _state == 2) {
-      return strings.text('verifiedAndReachable');
-    }
-    if (_isPause && _state == 4) {
-      return strings.text('requestDemo045');
-    }
-    if (_isReboot && _state > 0) {
-      return strings.text('requestDemo043');
-    }
-    if (widget.action == _ControlAction.shutdown && _state <= 1) {
-      return strings.text('routerOneStagingOnly');
-    }
-    if (widget.action == _ControlAction.shutdown && _state == 2) {
-      return strings.text('shutdownDemo044');
-    }
-    if (widget.action == _ControlAction.shutdown && _state == 3) {
-      return strings.text('requestDemo044');
-    }
-    return '${widget.router.name} · ${widget.router.site}';
-  }
-
-  String _buttonText(AppStrings strings) {
-    if (_isApiAction) {
-      if (_apiRequestId != null && _apiAction == null) {
-        return strings.text('checkStatus');
-      }
-      if (_apiAction == null) {
-        if (_impactPreview == null) return strings.text('reviewRouterImpact');
-        return strings.text(_isPause ? 'confirmPause' : 'authorizeReboot');
-      }
-      if (_apiAction!.status == 'CONFIRMED') {
-        return strings.text('returnToRouter');
-      }
-      return strings.text('checkStatus');
-    }
-    if (_isPause) {
-      return switch (_state) {
-        0 => strings.text('confirmPause'),
-        1 => strings.text('checkStatus'),
-        2 => strings.text('reviewResume'),
-        3 => strings.text('confirmResume'),
-        _ => strings.text('checkStatus'),
-      };
-    }
-    if (_isReboot) {
-      return switch (_state) {
-        0 => strings.text('authorizeReboot'),
-        1 => strings.text('checkStatus'),
-        _ => strings.text('openRouterDetails'),
-      };
-    }
-    return switch (_state) {
-      0 => strings.text('verifyIdentityAndAuthorize'),
-      1 => strings.text('verifyAndReviewRequest'),
-      _ => strings.text('checkStatusOnly'),
-    };
-  }
-
-  String _secondaryText(AppStrings strings) {
-    if (_isApiAction && _apiAction != null) {
-      return strings.text(switch (_apiAction!.status) {
-        'UNVERIFIED' || 'FAILED' => 'viewActionHistory',
-        'CONFIRMED' => 'viewChangeHistory',
-        _ => 'returnToRouter',
-      });
-    }
-    if (_isPause) {
-      return switch (_state) {
-        0 => strings.text('keepWifiOn'),
-        2 => strings.text('viewChangeHistory'),
-        3 => strings.text('keepWifiPaused'),
-        _ => strings.text('returnToRouter'),
-      };
-    }
-    if (_isReboot) {
-      return _state == 0
-          ? strings.text('cancel')
-          : _state == 2
-          ? strings.text('viewActionHistory')
-          : strings.text('returnToRouter');
-    }
-    return _state == 0 || _state == 1
-        ? strings.text('cancelShutdown')
-        : _state == 2
-        ? strings.text('openActionHistory')
-        : strings.text('viewActionHistory');
-  }
-
-  List<Widget> _stateContent(AppStrings strings, ThemeData theme) {
-    if (_isPause) {
-      return _pauseContent(strings, theme);
-    }
-    if (_isReboot) {
-      return _rebootContent(strings, theme);
-    }
-    return _shutdownContent(strings, theme);
-  }
-
-  List<Widget> _pauseContent(AppStrings strings, ThemeData theme) {
-    return switch (_state) {
-      0 => [
-        _warningCard(
-          strings.text('newGuestsCannotSignIn'),
-          strings.text('manageRouterWhilePaused'),
-        ),
-        if (!_isApiAction) ...[
-          const SizedBox(height: 10),
-          _neutralCard(
-            strings.text('peopleAlreadyConnected', {'count': 32}),
-            strings.text('connectedUntilPassesExpire'),
-          ),
-          const SizedBox(height: 10),
-          Text(strings.text('reason'), style: theme.textTheme.labelLarge),
-          const SizedBox(height: 5),
-          Card(
-            child: ListTile(title: Text(strings.text('scheduledMaintenance'))),
-          ),
-        ],
-      ],
-      1 => [
-        _warningCard(
-          strings.text('awaitingVerification'),
-          strings.text('hidePauseUntilConfirmed'),
-        ),
-        const SizedBox(height: 10),
-        _neutralCard(
-          strings.text('requestedJustNow'),
-          strings.text('doNotRepeatRequest'),
-        ),
-      ],
-      2 => [
-        _successCard(
-          strings.text('pauseConfirmed'),
-          strings.text('newGuestSignInsBlocked'),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: ListTile(
-            title: Text(strings.text('resumeGuestWifi')),
-            subtitle: Text(
-              strings.text('passesCanReconnectWhenServiceRestored'),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-          ),
-        ),
-      ],
-      3 => [
-        _successCard(
-          strings.text('routerReachable'),
-          strings.text('newSignInsEnabledAfterConfirmation'),
-        ),
-        const SizedBox(height: 10),
-        _neutralCard(
-          strings.text('originalExpiryApplies'),
-          strings.text('unexpiredPassesHint'),
-        ),
-      ],
-      _ => [
-        _warningCard(
-          strings.text('awaitingVerification'),
-          strings.text('hideResumeUntilConfirmed'),
-        ),
-      ],
-    };
-  }
-
-  List<Widget> _rebootContent(AppStrings strings, ThemeData theme) {
-    return switch (_state) {
-      0 => [
-        _warningCard(
-          strings.text('temporaryOutage'),
-          strings.text('rebootImpactMessage'),
-        ),
-        const SizedBox(height: 10),
-        Text(strings.text('reason'), style: theme.textTheme.labelLarge),
-        const SizedBox(height: 5),
-        Card(
-          child: ListTile(title: Text(strings.text('restoreNetworkService'))),
-        ),
-      ],
-      1 => [
-        _warningCard(
-          strings.text('awaitingDeviceReturn'),
-          strings.text('routerStatusNotYetVerified'),
-        ),
-      ],
-      _ => [
-        _successCard(
-          strings.text('recoveryVerified'),
-          strings.text('deviceReturnedAndPassedHealthCheck'),
-        ),
-      ],
-    };
-  }
-
-  List<Widget> _shutdownContent(AppStrings strings, ThemeData theme) {
-    return switch (_state) {
-      0 => [
-        _warningCard(
-          strings.text('serviceWillStop'),
-          strings.text('shutdownRecoveryHint'),
-        ),
-        const SizedBox(height: 10),
-        Text(strings.text('reason'), style: theme.textTheme.labelLarge),
-        const SizedBox(height: 5),
-        Card(child: ListTile(title: Text(strings.text('onSiteMaintenance')))),
-        const SizedBox(height: 10),
-        Text(
-          strings.text('recoveryContact'),
-          style: theme.textTheme.labelLarge,
-        ),
-        const SizedBox(height: 5),
-        Card(
-          child: ListTile(title: Text(strings.text('siteTechnicianAvailable'))),
-        ),
-      ],
-      1 => [
-        _warningCard(
-          strings.text('highImpactAction'),
-          strings.text('shutdownRequiresAuthorization'),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          strings.text('verificationCode'),
-          style: theme.textTheme.labelLarge,
-        ),
-        const SizedBox(height: 5),
-        TextField(
-          decoration: InputDecoration(hintText: strings.text('enterCode')),
-        ),
-      ],
-      2 => [
-        _warningCard(
-          strings.text('outcomeNotYetVerified'),
-          strings.text('shutdownUnverifiedHint'),
-        ),
-      ],
-      _ => [
-        _warningCard(
-          strings.text('changeNotConfirmed'),
-          strings.text('dontSendAgainUnknownOutcome'),
-        ),
-        const SizedBox(height: 10),
-        _neutralCard(
-          strings.text('whatToDoNext'),
-          strings.text('checkSameRequestOnSite'),
-        ),
-      ],
-    };
-  }
-
-  NoticeCard _warningCard(String title, String message) => NoticeCard(
-    title: title,
-    message: message,
-    color: context.ownerColors.warning,
-    surface: context.ownerColors.warningSurface,
-    icon: null,
-    showAccentBar: true,
-  );
-
-  NoticeCard _successCard(String title, String message) => NoticeCard(
-    title: title,
-    message: message,
-    color: context.ownerColors.success,
-    surface: context.ownerColors.successSurface,
-    icon: null,
-    showAccentBar: true,
-  );
-
-  NoticeCard _neutralCard(String title, String message) => NoticeCard(
-    title: title,
-    message: message,
-    color: Theme.of(context).colorScheme.onSurface,
-    surface: Theme.of(context).colorScheme.surface,
-    icon: null,
-    borderColor: Theme.of(context).colorScheme.outline,
-  );
-
-  void _advance(AppStrings strings) {
-    if (_isApiAction) {
-      if (_apiAction?.status == 'CONFIRMED') {
-        Navigator.of(context).pop();
-        return;
-      }
-      _advanceApi(strings);
-      return;
-    }
-    if (widget.router.routerId == null || widget.router.routerId!.isEmpty) {
-      setState(() => _routerMissing = true);
-      return;
-    }
-    if (_isPause && _state < 4) {
-      setState(() => _state += 1);
-      return;
-    }
-    if (_isReboot && _state == 0) {
-      setState(() => _state = 1);
-      return;
-    }
-    if (_isReboot && _state == 1) {
-      setState(() => _state = 2);
-      return;
-    }
-    if (_isReboot && _state == 2) {
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => RouterDetailPage(router: widget.router),
-        ),
-      );
-      return;
-    }
-    if (widget.action == _ControlAction.shutdown && _state < 3) {
-      setState(() => _state += 1);
-    }
-  }
-
   Future<void> _advanceApi(AppStrings strings) async {
-    if (widget.action == _ControlAction.shutdown) {
-      setState(() => _routerMissing = true);
+    if (_isWorking) return;
+    if (widget.action == 'SHUTDOWN') {
+      setState(() => _errorMessage = strings.text("routerDetailsUnavailable"));
       return;
     }
     final routerId = widget.router.routerId;
     if (routerId == null) return;
     setState(() {
       _isWorking = true;
-      _routerMissing = false;
+
       _errorMessage = null;
     });
     try {
@@ -723,10 +156,9 @@ class _RouterActionSheetState extends State<_RouterActionSheet> {
       if (_impactPreview == null) {
         final impact = await repository.fetchRouterActionImpact(
           routerId: routerId,
-          action: _isPause ? 'PAUSE_GUEST_WIFI' : 'REBOOT',
+          action: widget.action,
         );
-        if (impact.previewId.isEmpty ||
-            impact.action != (_isPause ? 'PAUSE_GUEST_WIFI' : 'REBOOT')) {
+        if (impact.previewId.isEmpty || impact.action != (widget.action)) {
           throw const OwnerRepositoryException('invalidApiResponse');
         }
         if (mounted) {
@@ -742,14 +174,13 @@ class _RouterActionSheetState extends State<_RouterActionSheet> {
           impactPreviewId: _impactPreview!.previewId,
           idempotencyKey: _actionKey!,
         );
-        if (result.requestId.isEmpty) {
+        if (result.requestId.isEmpty || result.action != widget.action) {
           throw const OwnerRepositoryException('invalidApiResponse');
         }
         if (mounted) {
           setState(() {
             _apiAction = result;
             _apiRequestId = result.requestId;
-            _state = 2;
           });
         }
       } else {
@@ -757,12 +188,15 @@ class _RouterActionSheetState extends State<_RouterActionSheet> {
           routerId: routerId,
           requestId: _apiRequestId!,
         );
+        if (result.action != widget.action ||
+            result.requestId != _apiRequestId) {
+          throw const OwnerRepositoryException('invalidApiResponse');
+        }
         if (mounted) setState(() => _apiAction = result);
       }
     } on OwnerRepositoryException catch (error) {
       if (mounted) {
         setState(() {
-          _routerMissing = true;
           if (error.apiCode == 'IMPACT_PREVIEW_STALE') {
             _impactPreview = null;
             _actionKey = null;
@@ -775,7 +209,6 @@ class _RouterActionSheetState extends State<_RouterActionSheet> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _routerMissing = true;
           _errorMessage = strings.text('apiRequestFailed');
         });
       }
@@ -786,41 +219,231 @@ class _RouterActionSheetState extends State<_RouterActionSheet> {
     }
   }
 
-  void _secondaryAction() {
-    final navigator = Navigator.of(context);
-    if (_isApiAction) {
-      final status = _apiAction?.status;
-      if (status == 'UNVERIFIED' ||
-          status == 'FAILED' ||
-          status == 'CONFIRMED') {
-        navigator.push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => RouterActionHistoryPage(
-              router: widget.router,
-              backToRouterDepth: 3,
+  @override
+  Widget build(BuildContext context) {
+    final u = LocationLayout(context), t = AppStrings.of(context).text;
+    final router = widget.router;
+    final off = widget.action == 'SHUTDOWN',
+        resume = widget.action == 'RESUME_GUEST_WIFI',
+        reboot = widget.action == 'REBOOT';
+    final icon = off
+        ? Icons.power_settings_new_rounded
+        : resume
+        ? Icons.play_arrow_rounded
+        : reboot
+        ? Icons.restart_alt_rounded
+        : Icons.pause_rounded;
+    final name = off
+        ? u.l('Shut down', 'Zima ruta')
+        : resume
+        ? u.l('Resume Wi-Fi', 'Washa Wi-Fi')
+        : reboot
+        ? u.l('Restart router', 'Anzisha ruta upya')
+        : u.l('Pause guest Wi-Fi', 'Sitisha Wi-Fi');
+    final impact = off
+        ? u.l(
+            'Someone must switch the router back on at the location.',
+            'Mtu atalazimika kuwasha ruta tena kwenye eneo.',
+          )
+        : resume
+        ? u.l(
+            'New guests can sign in once confirmed.',
+            'Wageni wataingia baada ya uthibitisho.',
+          )
+        : reboot
+        ? u.l(
+            'Everyone will lose their connection briefly.',
+            'Wateja wote watakatika kwa muda.',
+          )
+        : u.l(
+            'New guest sign-ins will stop.',
+            'Wageni wapya hawataweza kuingia.',
+          );
+    final pending = _apiAction?.status == 'REQUESTED',
+        confirmed = _apiAction?.status == 'CONFIRMED',
+        failed = _apiAction?.status == 'FAILED',
+        unknown = _apiAction != null && !pending && !confirmed && !failed;
+    final status = unknown
+        ? u.l('Unknown', 'Haijulikani')
+        : pending
+        ? u.l('Pending', 'Inasubiri')
+        : confirmed
+        ? u.verified
+        : t('actionFailed');
+    final preview = _impactPreview;
+    final sent = _apiAction != null;
+    final identity = u.l('Verify identity', 'Thibitisha utambulisho');
+    void back() => Navigator.of(context).pop(sent);
+    return PopScope(
+      canPop: !_isWorking && !sent,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !_isWorking) back();
+      },
+      child: u.page(
+        sent
+            ? pending
+                  ? u.l('Request sent', 'Ombi limetumwa')
+                  : unknown
+                  ? u.l('Not verified', 'Haijathibitishwa')
+                  : status
+            : _identity
+            ? identity
+            : u.review,
+        [
+          u.contextRow('${router.site}  ·  ${router.name}'),
+          u.gap(19),
+          if (off) ...[
+            u.note(
+              Icons.science_outlined,
+              u.l('Test environment only', 'Majaribio pekee'),
+              warn: true,
             ),
+            u.gap(18),
+          ],
+          u.box(
+            u.col([
+              Center(
+                child: u.disc(
+                  unknown
+                      ? Icons.help_outline_rounded
+                      : pending
+                      ? Icons.schedule_rounded
+                      : confirmed
+                      ? Icons.done
+                      : icon,
+                  d: 64,
+                  r: 32,
+                  fill: off || failed
+                      ? u.v.dangerSurface
+                      : pending || unknown
+                      ? u.v.warningSurface
+                      : u.mint,
+                  tint: off || failed
+                      ? u.v.danger
+                      : pending || unknown
+                      ? u.v.warning
+                      : u.accent,
+                ),
+              ),
+              u.gap(16),
+              u.txt(name, 22, u.ink, heavy, TextAlign.center),
+              u.gap(10),
+              u.txt(
+                unknown
+                    ? u.l(
+                        'We could not confirm the result. Check the status before trying again.',
+                        'Matokeo hayajathibitishwa. Kagua hali kabla ya kurudia.',
+                      )
+                    : pending
+                    ? u.l(
+                        'Waiting for the router to confirm.',
+                        'Tunasubiri uthibitisho kutoka kwenye ruta.',
+                      )
+                    : confirmed
+                    ? t(
+                        resume
+                            ? 'resumeConfirmed'
+                            : reboot
+                            ? 'routerActionConfirmedShort'
+                            : 'guestWifiPaused',
+                      )
+                    : failed
+                    ? t('routerActionFailedShort')
+                    : impact,
+                15,
+                u.muted,
+                reg,
+                TextAlign.center,
+              ),
+              u.gap(18),
+              u.line(),
+              u.detail(
+                sent
+                    ? u.l('Status', 'Hali')
+                    : u.l('Connected now', 'Mtandaoni'),
+                sent
+                    ? status
+                    : preview?.impactCountVerified == true
+                    ? '${preview!.affectedActiveSessions}'
+                    : '—',
+              ),
+            ]),
+            y: 24,
           ),
-        );
-      } else {
-        navigator.pop();
-      }
-      return;
-    }
-    final shouldOpenHistory =
-        (_isPause && _state == 2) ||
-        (_isReboot && _state == 2) ||
-        (widget.action == _ControlAction.shutdown && _state >= 2);
-    if (shouldOpenHistory) {
-      navigator.push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => RouterActionHistoryPage(
-            router: widget.router,
-            backToRouterDepth: 3,
-          ),
-        ),
-      );
-      return;
-    }
-    navigator.pop();
+          if (_identity && !sent) ...[
+            u.gap(23),
+            u.field(
+              u.l('Verification code', 'Msimbo wa uthibitisho'),
+              _code,
+              icon: Icons.shield_outlined,
+              obscure: true,
+              enabled: false,
+              hint: '•   •   •   •   •   •',
+            ),
+          ],
+          if (!sent && preview != null && !preview.impactCountVerified)
+            u.note(
+              Icons.info_outline,
+              u.l(
+                'The session count is incomplete.',
+                'Idadi ya miunganisho haijakamilika.',
+              ),
+              warn: true,
+            ),
+          if (_errorMessage != null || router.routerId == null) ...[
+            u.gap(12),
+            u.txt(
+              _errorMessage ?? t('routerDetailsUnavailable'),
+              15,
+              u.v.danger,
+            ),
+          ],
+        ],
+        onBack: _isWorking ? () {} : back,
+        actions: [
+          if (_demoShutdown)
+            u.primary(
+              sent
+                  ? u.check
+                  : _identity
+                  ? u.review
+                  : identity,
+              ic: sent ? Icons.refresh : icon,
+              onPressed: _previewShutdown,
+            ),
+          if (!off && router.routerId != null && !confirmed && !failed)
+            u.primary(
+              sent
+                  ? u.check
+                  : preview == null
+                  ? u.retry
+                  : name,
+              ic: sent ? Icons.refresh : icon,
+              loading: _isWorking,
+              onPressed: () => _advanceApi(AppStrings.read(context)),
+            ),
+          if (sent && !pending)
+            u.secondary(
+              u.history,
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => RouterActionHistoryPage(
+                    router: router,
+                    backToRouterDepth: resume ? 2 : 3,
+                  ),
+                ),
+              ),
+            ),
+          if (confirmed || failed)
+            u.primary(u.routerDetail, onPressed: back)
+          else
+            u.secondary(
+              sent ? u.routerDetail : u.cancel,
+              onPressed: _isWorking ? null : back,
+            ),
+        ],
+      ),
+    );
   }
 }

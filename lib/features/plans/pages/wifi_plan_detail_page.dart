@@ -8,9 +8,11 @@ import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../plan_display.dart';
+import 'edit_plan_sheet.dart';
 
 class WiFiPlanDetailPage extends StatefulWidget {
-  const WiFiPlanDetailPage({super.key, required this.planId});
+  const WiFiPlanDetailPage({super.key, required this.planId, this.onChanged});
+  final VoidCallback? onChanged;
 
   final String planId;
 
@@ -102,6 +104,21 @@ class _WiFiPlanDetailPageState extends State<WiFiPlanDetailPage> {
                       title: strings.text('validity'),
                       value: planValidityLabel(strings, plan),
                     ),
+                    if (context.read<WifiPlanRepository>() is PlanEditor)
+                      TextButton(
+                        onPressed: () async {
+                          final changed = await showModalBottomSheet<bool>(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (_) => EditPlanSheet(plan: plan),
+                          );
+                          if (changed == true && mounted) {
+                            widget.onChanged?.call();
+                            setState(_load);
+                          }
+                        },
+                        child: Text(strings.text('editWifiPlan')),
+                      ),
                     const Spacer(),
                   ],
                   const Divider(height: 17),

@@ -15,7 +15,8 @@ import 'wifi_plan_detail_page.dart';
 import 'voucher_batches_page.dart';
 
 class WiFiPlansPage extends StatefulWidget {
-  const WiFiPlansPage({super.key});
+  const WiFiPlansPage({super.key, this.siteId});
+  final String? siteId;
 
   @override
   State<WiFiPlansPage> createState() => _WiFiPlansPageState();
@@ -36,7 +37,9 @@ class _WiFiPlansPageState extends State<WiFiPlansPage> {
 
   Future<void> _createPlan() async {
     final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const CreateWiFiPlanPage()),
+      MaterialPageRoute<bool>(
+        builder: (_) => CreateWiFiPlanPage(siteId: widget.siteId),
+      ),
     );
     if (created == true && mounted) setState(_loadPlans);
   }
@@ -96,7 +99,12 @@ class _WiFiPlansPageState extends State<WiFiPlansPage> {
                       ],
                     );
                   }
-                  final plans = snapshot.data ?? const <OwnerWifiPlan>[];
+                  final plans = (snapshot.data ?? const <OwnerWifiPlan>[])
+                      .where(
+                        (p) =>
+                            widget.siteId == null || p.siteId == widget.siteId,
+                      )
+                      .toList();
                   if (plans.isEmpty) {
                     return Card(
                       child: ListTile(title: Text(strings.text('noPlansYet'))),
@@ -126,6 +134,9 @@ class _WiFiPlansPageState extends State<WiFiPlansPage> {
                                   MaterialPageRoute<void>(
                                     builder: (_) => WiFiPlanDetailPage(
                                       planId: plans[index].planId,
+                                      onChanged: () {
+                                        if (mounted) setState(_loadPlans);
+                                      },
                                     ),
                                   ),
                                 ),
@@ -159,7 +170,7 @@ class _WiFiPlansPageState extends State<WiFiPlansPage> {
               foregroundColor: context.ownerColors.accent,
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute<void>(
-                  builder: (_) => const VoucherBatchesPage(),
+                  builder: (_) => VoucherBatchesPage(siteId: widget.siteId),
                 ),
               ),
             ),
@@ -197,7 +208,11 @@ class _PlanRow extends StatelessWidget {
                   Text(plan.name, style: theme.textTheme.titleSmall),
                   const SizedBox(height: 3),
                   Text(
-                    planAvailabilityLabel(strings, plan),
+                    withPlanDuration(
+                      strings,
+                      plan,
+                      planAvailabilityLabel(strings, plan),
+                    ),
                     style: theme.textTheme.bodySmall,
                   ),
                 ],

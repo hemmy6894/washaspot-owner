@@ -196,7 +196,8 @@ void main() {
     expect(find.text('20 issued'), findsOneWidget);
     await tester.tap(find.text('Print or export existing batch'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO-ONLY'), findsOneWidget);
+    expect(find.text('DEMO1234'), findsOneWidget);
+    expect(find.text('Not redeemable'), findsOneWidget);
     await tester.tap(find.text('Download printable PDF'));
     await tester.pumpAndSettle();
     expect(api.exportCreates, 1);

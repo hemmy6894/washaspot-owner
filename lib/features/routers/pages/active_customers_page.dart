@@ -1,18 +1,12 @@
+import '../../sites/location_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 
-/// PAGE 34 and its inline STATE 34A. Sessions are site-scoped when a site ID
-/// is available; the API does not attribute a session to an individual router.
+/// PAGE 34 and its inline STATE 34A. Filter the site inventory by router.
 class ActiveCustomersPage extends StatefulWidget {
   const ActiveCustomersPage({super.key, required this.router});
 
@@ -24,10 +18,7 @@ class ActiveCustomersPage extends StatefulWidget {
 
 class _ActiveCustomersPageState extends State<ActiveCustomersPage> {
   late Future<List<OwnerSession>> _sessions;
-  Future<({OwnerSession? session, Object? error})>? _detail;
-  String? _selectedId;
-  String? _selectedName;
-  OwnerSession? _firstVisibleSession;
+  int _limit = 5;
   String? _method;
   bool _todayOnly = false;
 
@@ -45,33 +36,6 @@ class _ActiveCustomersPageState extends State<ActiveCustomersPage> {
   }
 
   void _refresh() => setState(_load);
-
-  void _open(OwnerSession session) {
-    setState(() {
-      _selectedId = session.sessionId;
-      _selectedName = _guestName(session, AppStrings.read(context));
-      _detail = _readDetail(session.sessionId);
-    });
-  }
-
-  void _closeDetail() => setState(() {
-    _selectedId = null;
-    _selectedName = null;
-    _detail = null;
-  });
-
-  Future<({OwnerSession? session, Object? error})> _readDetail(
-    String id,
-  ) async {
-    try {
-      final session = await context
-          .read<DashboardRepository>()
-          .fetchSessionDetail(id);
-      return (session: session, error: null);
-    } catch (error) {
-      return (session: null, error: error);
-    }
-  }
 
   Future<void> _chooseFilters() async {
     final strings = AppStrings.read(context);
@@ -123,348 +87,231 @@ class _ActiveCustomersPageState extends State<ActiveCustomersPage> {
     if (!mounted || selection == null) return;
     setState(() {
       _todayOnly = selection.$1;
+      _limit = 5;
       _method = selection.$2;
     });
   }
 
-  String _guestName(OwnerSession session, AppStrings strings) {
-    final id = session.sessionId;
-    if (id.startsWith('fixture-session-')) {
-      return '${strings.text('guestSession')} G-${id.split('-').last}';
+  String _name(OwnerSession item) {
+    final id = item.sessionId;
+    return 'G-${id.split("-").last.length > 6 ? id.substring(id.length - 6).toUpperCase() : id.split("-").last}';
+  }
+
+  String _duration(OwnerSession item, LocationLayout u) {
+    final s = item.durationSeconds;
+    if (s == null || s <= 0) return item.passName ?? u.unavailable;
+    if (s % 86400 == 0) {
+      return u.l(
+        s == 86400 ? '1 day' : '${s ~/ 86400} days',
+        'Siku ${s ~/ 86400}',
+      );
     }
-    return '${strings.text('guestSession')} ${id.length > 8 ? id.substring(0, 8) : id}';
+    if (s % 3600 == 0) {
+      return u.l(
+        s == 3600 ? '1 hour' : '${s ~/ 3600} hours',
+        'Saa ${s ~/ 3600}',
+      );
+    }
+    return u.l('${s ~/ 60} min', 'Dakika ${s ~/ 60}');
   }
 
-  String _expiry(OwnerSession session, AppStrings strings) {
-    final expiry = session.expiresAt?.toLocal();
-    if (expiry == null) return strings.text('notReported');
-    final time = MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(expiry));
-    final end = '${strings.text('endsAt')} $time';
-    final passName = switch (session.passName) {
-      '12-hour pass' => strings.text('twelveHourPass'),
-      '24-hour pass' => strings.text('twentyFourHourPass'),
-      _ => session.passName,
-    };
-    return passName == null ? end : '$passName · $end';
-  }
-
-  String _methodLabel(OwnerSession session, AppStrings strings) =>
-      switch (session.paymentMethod) {
-        'MOBILE_MONEY' => strings.text('sessionOnlinePayment'),
-        'VOUCHER' => strings.text('sessionVoucher'),
-        _ => strings.text('notReported'),
+  String _methodName(OwnerSession item, LocationLayout u) =>
+      switch (item.paymentMethod) {
+        'VOUCHER' => u.l('Voucher', 'Vocha'),
+        'MOBILE_MONEY' => u.l('Mobile money', 'Simu'),
+        'SETUP' => u.l('Setup pass', 'Vocha ya majaribio'),
+        _ => u.unavailable,
       };
+  String _usage(OwnerSession item) {
+    if (item.bytesIn == null || item.bytesOut == null) return '—';
+    var amount = (item.bytesIn! + item.bytesOut!).toDouble();
+    var unit = 0;
+    while (amount >= 1024 && unit < 4) {
+      amount /= 1024;
+      unit++;
+    }
+    return '${amount.toStringAsFixed(amount < 10 && amount != amount.round() ? 1 : 0)} ${["B", "KB", "MB", "GB", "TB"][unit]}';
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final selected = _selectedId != null;
-    return PopScope(
-      canPop: !selected,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && selected) _closeDetail();
-      },
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: selected ? _selectedName! : strings.text('activeCustomers'),
-          showDivider: true,
-          leading: selected
-              ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: _closeDetail,
-                )
-              : null,
-        ),
-        bottomNavigationBar: OwnerBottomNavigation(
-          selectedIndex: 1,
-          hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-          onDestinationSelected: (index) {
-            final app = context.read<AppController>();
-            Navigator.of(context).popUntil((route) => route.isFirst);
-            app.requestTab(index);
-          },
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: selected
-                    ? _detailBody(strings, theme)
-                    : _listBody(strings, theme),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-                child: Column(
-                  children: selected
-                      ? [
-                          PrimaryButton(
-                            label: strings.text('backToActiveCustomers'),
-                            onPressed: _closeDetail,
-                          ),
-                        ]
-                      : [
-                          PrimaryButton(
-                            label: strings.text('filterSessions'),
-                            onPressed: _chooseFilters,
-                          ),
-                          SecondaryTextButton(
-                            label: strings.text('viewSessionDetails'),
-                            onPressed: () {
-                              final session = _firstVisibleSession;
-                              if (session != null) _open(session);
-                            },
-                          ),
-                        ],
+  bool _matches(OwnerSession item) {
+    final router = widget.router;
+    return (router.siteId == null || item.siteId == router.siteId) &&
+        (router.routerId == null ||
+            router.routerId == item.routerId ||
+            router.routerId!.startsWith('fixture-') &&
+                context.read<DashboardRepository>() is FixtureOwnerRepository);
+  }
+
+  void _open(OwnerSession selected) {
+    final repository = context.read<DashboardRepository>();
+    Future<OwnerSession>? future;
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, update) {
+          final u = LocationLayout(ctx), router = widget.router;
+          return FutureBuilder<OwnerSession>(
+            future: future ??= repository.fetchSessionDetail(
+              selected.sessionId,
+            ),
+            builder: (context, snapshot) {
+              final item = snapshot.data;
+              final active =
+                  item != null &&
+                  item.status == 'ACTIVE' &&
+                  item.expiresAt?.isAfter(DateTime.now()) != false;
+              return u.sheet(u.l('Session details', 'Maelezo ya muunganisho'), [
+                if (snapshot.connectionState != ConnectionState.done)
+                  const Center(child: CircularProgressIndicator())
+                else if (item == null ||
+                    item.sessionId != selected.sessionId ||
+                    !_matches(item)) ...[
+                  u.txt(u.strings.text('sessionDetailFailed')),
+                  u.error(
+                    snapshot.error ??
+                        const OwnerRepositoryException('invalidApiResponse'),
+                    retryAction: () => update(
+                      () => future = repository.fetchSessionDetail(
+                        selected.sessionId,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  u.lane([
+                    Expanded(child: u.txt(_name(item), 18, u.ink, bold)),
+                    u.badge(
+                      active ? u.online : u.l('Ended', 'Umeisha'),
+                      type: active ? 0 : 1,
+                    ),
+                  ]),
+                  u.gap(12),
+                  u.group([
+                    u.detail(
+                      u.l('Location', 'Eneo'),
+                      router.siteId == null ? u.unavailable : router.site,
+                    ),
+                    u.detail(
+                      u.l('Router', 'Ruta'),
+                      router.routerId == null ? u.unavailable : router.name,
+                    ),
+                    u.detail(
+                      u.l('Wi-Fi pass', 'Kifurushi'),
+                      _duration(item, u),
+                    ),
+                    u.detail(
+                      u.l('Access method', 'Njia ya kuingia'),
+                      _methodName(item, u),
+                    ),
+                    u.detail(u.l('Usage', 'Matumizi'), _usage(item)),
+                    u.detail(u.l('Ends at', 'Mwisho'), u.clock(item.expiresAt)),
+                  ]),
+                ],
+                u.gap(20),
+                u.primary(
+                  u.l('Done', 'Maliza'),
+                  onPressed: () => Navigator.pop(ctx),
                 ),
-              ),
-            ],
-          ),
-        ),
+              ]);
+            },
+          );
+        },
       ),
     );
   }
 
-  Widget _listBody(AppStrings strings, ThemeData theme) => ListView(
-    padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
-    children: [
-      Text(
-        context.read<DashboardRepository>() is FixtureOwnerRepository
-            ? '${widget.router.name} · ${strings.text('updatedOneMinute')}'
-            : '${widget.router.site.isEmpty ? strings.text('allSites') : widget.router.site} · ${strings.text('activeNow')}',
-        style: theme.textTheme.bodySmall,
-      ),
-      const SizedBox(height: 18),
-      Row(
-        children: [
-          _pill(
-            widget.router.siteId == null
-                ? strings.text('allSites')
-                : widget.router.site,
-            theme,
-            selected: true,
-          ),
-          const SizedBox(width: 8),
-          _pill(
-            strings.text(_todayOnly ? 'today' : 'allActiveSessions'),
-            theme,
-          ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      if (widget.router.siteId == null) ...[
-        Text(
-          strings.text('ownerWideSessionPreview'),
-          style: theme.textTheme.bodySmall,
-        ),
-        const SizedBox(height: 12),
-      ],
-      FutureBuilder<List<OwnerSession>>(
-        future: _sessions,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: CircularProgressIndicator(),
-              ),
-            );
-          }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            final key = error is OwnerRepositoryException
-                ? error.messageKey
-                : 'sessionPreviewFailed';
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                NoticeCard(
-                  title: strings.text(key),
-                  message: strings.text('sessionPreviewFailed'),
-                  color: theme.colorScheme.error,
-                  surface: context.ownerColors.dangerSurface,
-                ),
-                TextButton(
-                  onPressed: _refresh,
-                  child: Text(strings.text('retry')),
-                ),
-              ],
-            );
-          }
-          final now = DateTime.now();
-          final sessions = (snapshot.data ?? const <OwnerSession>[]).where((s) {
-            if (_method != null && s.paymentMethod != _method) return false;
-            if (_todayOnly && s.startedAt != null) {
-              final date = s.startedAt!.toLocal();
-              return date.year == now.year &&
-                  date.month == now.month &&
-                  date.day == now.day;
-            }
-            return true;
-          }).toList();
-          _firstVisibleSession = sessions.firstOrNull;
-          if (sessions.isEmpty) return Text(strings.text('noActiveSessions'));
-          return Container(
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              border: Border.all(color: theme.colorScheme.outline),
-              borderRadius: BorderRadius.circular(16),
+  @override
+  Widget build(BuildContext context) {
+    final u = LocationLayout(context),
+        t = AppStrings.of(context).text,
+        router = widget.router;
+    return FutureBuilder<List<OwnerSession>>(
+      future: _sessions,
+      builder: (context, snapshot) {
+        final now = DateTime.now();
+        final sessions = (snapshot.data ?? const <OwnerSession>[])
+            .where(
+              (item) =>
+                  _matches(item) &&
+                  item.status == 'ACTIVE' &&
+                  item.expiresAt?.isAfter(now) != false &&
+                  (_method == null || item.paymentMethod == _method) &&
+                  (!_todayOnly ||
+                      DateUtils.isSameDay(item.startedAt?.toLocal(), now)),
+            )
+            .toList();
+        return u.page(
+          u.connected,
+          [
+            u.contextRow(
+              router.siteId == null
+                  ? t('allSites')
+                  : '${router.site}  ·  ${router.name}',
             ),
-            child: Column(
-              children: [
-                for (var i = 0; i < sessions.length; i++) ...[
-                  if (i > 0)
-                    Divider(height: 1, color: theme.colorScheme.outline),
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      onTap: () => _open(sessions[i]),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _guestName(sessions[i], strings),
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _expiry(sessions[i], strings),
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Icon(Icons.chevron_right, size: 20),
-                          ],
+            u.gap(16),
+            if (snapshot.connectionState != ConnectionState.done)
+              const Center(child: CircularProgressIndicator())
+            else if (snapshot.hasError)
+              u.error(snapshot.error, retryAction: _refresh)
+            else ...[
+              u.tap(
+                u.box(
+                  u.lane([
+                    u.disc(Icons.people_alt_outlined, d: 42, fill: u.surface),
+                    u.sp(12),
+                    Expanded(
+                      child: u.txt(
+                        u.l(
+                          '${sessions.length} online now',
+                          '${sessions.length} mtandaoni',
                         ),
+                        18,
+                        u.ink,
+                        heavy,
                       ),
                     ),
-                  ),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-      const SizedBox(height: 12),
-      Text(
-        strings.text('siteSessionsNotRouter'),
-        style: theme.textTheme.bodySmall,
-      ),
-    ],
-  );
-
-  Widget _detailBody(AppStrings strings, ThemeData theme) =>
-      FutureBuilder<({OwnerSession? session, Object? error})>(
-        future: _detail,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.data?.error != null) {
-            final error = snapshot.data!.error;
-            final key = error is OwnerRepositoryException
-                ? error.messageKey
-                : 'sessionPreviewFailed';
-            return ListView(
-              padding: const EdgeInsets.all(18),
-              children: [
-                NoticeCard(
-                  title: strings.text(key),
-                  message: strings.text('sessionDetailFailed'),
-                  color: theme.colorScheme.error,
-                  surface: context.ownerColors.dangerSurface,
+                    u.ico(Icons.tune_rounded, 23),
+                  ]),
+                  fill: u.mint,
+                  y: 14,
                 ),
-                TextButton(
-                  onPressed: () {
-                    setState(() => _detail = _readDetail(_selectedId!));
-                  },
-                  child: Text(strings.text('retry')),
-                ),
-              ],
-            );
-          }
-          final session = snapshot.data!.session!;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
-            children: [
-              Text(
-                '${widget.router.name} · ${strings.text('readOnly')}',
-                style: theme.textTheme.bodySmall,
+                _chooseFilters,
+                label: t('filterByStatus'),
               ),
-              const SizedBox(height: 22),
-              NoticeCard(
-                title: strings.text(switch (session.status) {
-                  'ACTIVE' => 'activeSession',
-                  'EXPIRED' => 'expired',
-                  'DISCONNECTED' => 'disconnectedSession',
-                  _ => 'status',
-                }),
-                message: _expiry(session, strings),
-                color: session.status == 'ACTIVE'
-                    ? context.ownerColors.success
-                    : context.ownerColors.warning,
-                surface: session.status == 'ACTIVE'
-                    ? context.ownerColors.successSurface
-                    : context.ownerColors.warningSurface,
-                showAccentBar: true,
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  border: Border.all(color: theme.colorScheme.outline),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      strings.text('accessMethod'),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+              u.gap(22),
+              u.h(u.l('Active sessions', 'Miunganisho hai')),
+              u.gap(12),
+              if (sessions.isEmpty)
+                u.txt(t('noActiveSessions'))
+              else
+                u.group([
+                  for (final item in sessions.take(_limit))
+                    u.item(
+                      item.paymentMethod == 'VOUCHER'
+                          ? Icons.confirmation_number_outlined
+                          : Icons.phone_android_rounded,
+                      _name(item),
+                      '${_methodName(item, u)}  ·  ${_duration(item, u)}',
+                      status: _usage(item),
+                      level: item.bytesIn == null ? 1 : 0,
+                      onTap: () => _open(item),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _methodLabel(session, strings),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
+                ]),
             ],
-          );
-        },
-      );
-
-  Widget _pill(String label, ThemeData theme, {bool selected = false}) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.surfaceContainerHighest
-              : theme.colorScheme.surface,
-          border: selected
-              ? null
-              : Border.all(color: theme.colorScheme.outline),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: selected ? context.ownerColors.accent : null,
-            fontWeight: selected ? FontWeight.w700 : null,
-          ),
-        ),
-      );
+          ],
+          actions: [
+            if (sessions.length > _limit)
+              u.secondary(
+                u.l('Load more', 'Onyesha zaidi'),
+                onPressed: () => setState(() => _limit += 5),
+              )
+            else if (snapshot.hasData)
+              u.secondary(u.l('Refresh', 'Onyesha upya'), onPressed: _refresh),
+          ],
+        );
+      },
+    );
+  }
 }

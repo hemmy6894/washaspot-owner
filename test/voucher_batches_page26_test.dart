@@ -21,6 +21,12 @@ http.Response _json(Object body, [int code = 200]) => http.Response(
 
 class _Api {
   String status = 'GENERATING';
+  String batchId = 'batch-001';
+  String planName = '12-hour pass';
+  bool countsAvailable = true;
+  bool hasPlan = true;
+  bool canIssue = false;
+  int requestedQuantity = 20;
   bool deny = false;
   bool empty = false;
   bool secondPage = false;
@@ -29,14 +35,22 @@ class _Api {
   final pages = <String>[];
 
   Map<String, Object?> get batch => {
-    'batch_id': 'batch-001',
+    'batch_id': batchId,
     'site_id': 'site-001',
     'plan_id': 'plan-001',
     'status': status,
-    'requested_quantity': 20,
-    'voucher_count': status == 'READY' ? 20 : 0,
-    'redeemed_count': status == 'READY' ? 3 : 0,
-    'unused_count': status == 'READY' ? 17 : 0,
+    'requested_quantity': requestedQuantity,
+    'voucher_count': status == 'READY' ? requestedQuantity : 0,
+    'redeemed_count': !countsAvailable
+        ? null
+        : status == 'READY'
+        ? 3
+        : 0,
+    'unused_count': !countsAvailable
+        ? null
+        : status == 'READY'
+        ? requestedQuantity - 3
+        : 0,
     'revoked_count': 0,
   };
 
@@ -47,6 +61,13 @@ class _Api {
         if (request.method != 'GET') writes++;
         final path = request.url.path;
         if (path == '/api/v1/owner/voucher-batches') {
+          if (request.method == 'POST') {
+            expect(canIssue, isTrue);
+            expect(request.headers['Idempotency-Key'], isNotEmpty);
+            requestedQuantity = jsonDecode(request.body)['quantity'] as int;
+            status = 'READY';
+            return _json(batch, 201);
+          }
           final page = request.url.queryParameters['page'] ?? '';
           pages.add(page);
           if (deny) {
@@ -66,9 +87,21 @@ class _Api {
             },
           });
         }
-        if (path == '/api/v1/owner/voucher-batches/batch-001') {
+        if (path == '/api/v1/owner/voucher-batches/$batchId') {
           detailReads++;
           return _json(batch);
+        }
+        if (path == '/api/v1/owner/voucher-batches/$batchId/preview') {
+          return _json({
+            'batch_id': batchId,
+            'vouchers': [
+              {
+                'voucher_id': 'voucher-1',
+                'code': 'DEMO1234',
+                'qr_payload': 'DEMO1234',
+              },
+            ],
+          });
         }
         if (path == '/api/v1/owner/sites') {
           return _json({
@@ -86,16 +119,18 @@ class _Api {
         if (path == '/api/v1/owner/plans') {
           return _json({
             'data': [
-              {
-                'plan_id': 'plan-001',
-                'site_id': 'site-001',
-                'name': '12-hour pass',
-                'price_amount': 2000,
-                'currency': 'TZS',
-                'duration_seconds': 43200,
-                'enabled': true,
-                'access_channel': 'VOUCHER_ONLY',
-              },
+              if (hasPlan)
+                {
+                  'plan_id': 'plan-001',
+                  'site_id': 'site-001',
+                  'name': planName,
+                  'price_amount': 2000,
+                  'currency': 'TZS',
+                  'duration_seconds': 43200,
+                  'enabled': true,
+                  'access_channel': 'VOUCHER_ONLY',
+                  'voucher_issuance_enabled': canIssue,
+                },
             ],
             'meta': {'current_page': 1, 'last_page': 1},
           });
@@ -160,6 +195,105 @@ Future<void> _open(
 }
 
 void main() {
+  for (final size in [20, 30, 60, 100]) {
+    testWidgets(
+      'review $size vouchers before requesting and reading back the batch',
+      (tester) async {
+        final api = _Api()
+          ..canIssue = true
+          ..empty = true;
+        await _open(tester, api);
+        await tester.tap(find.text('$size vouchers'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Review and generate'));
+        await tester.pumpAndSettle();
+        expect(api.writes, 0);
+        await tester.tap(find.text('Generate $size vouchers'));
+        await tester.pumpAndSettle();
+        expect(api.writes, 1);
+        expect(api.requestedQuantity, size);
+        expect(api.detailReads, 1);
+        expect(
+          find.textContaining('$size vouchers created once'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'a ready card uses a short reference but opens the correct saved batch and codes',
+    (tester) async {
+      final api = _Api()
+        ..status = 'READY'
+        ..batchId = '01a2c121-e86b-77ce-adb8-a94d47afa312';
+      await _open(tester, api);
+      expect(find.textContaining(api.batchId), findsNothing);
+      expect(find.textContaining('Mikocheni · VB-47AFA312'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        .15,
+      );
+      await tester.tap(find.textContaining('VB-47AFA312'));
+      await tester.pumpAndSettle();
+      expect(api.detailReads, 1);
+      expect(find.text('20 issued'), findsOneWidget);
+      expect(find.textContaining(api.batchId), findsNothing);
+      await tester.tap(find.text('View unused codes'));
+      await tester.pumpAndSettle();
+      expect(find.text('DEMO1234'), findsOneWidget);
+      expect(api.writes, 0);
+    },
+  );
+
+  testWidgets('quantity and plan selection reach preview without a write', (
+    tester,
+  ) async {
+    final api = _Api();
+    await _open(tester, api);
+    await tester.tap(find.text('30 vouchers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('TZS 2,000 each'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose site and Wi-Fi plan'), findsOneWidget);
+    await tester.tap(find.text('12-hour pass').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Review and generate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Generate 30 vouchers'), findsOneWidget);
+    expect(find.text('12-hour pass · Mikocheni · 30 vouchers'), findsOneWidget);
+    expect(api.writes, 0);
+  });
+
+  testWidgets(
+    'missing counts stay unknown and saved batches survive a missing plan',
+    (tester) async {
+      final api = _Api()
+        ..status = 'READY'
+        ..countsAvailable = false
+        ..hasPlan = false;
+      await _open(tester, api);
+      expect(find.text('Review and generate'), findsNothing);
+      expect(find.textContaining('batch-001'), findsOneWidget);
+      expect(find.text('—'), findsNWidgets(2));
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      api.hasPlan = true;
+      api.countsAvailable = true;
+      await tester.tap(find.byTooltip('Refresh voucher batches'));
+      await tester.pumpAndSettle();
+      expect(find.text('Review and generate'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
+      expect(api.writes, 0);
+    },
+  );
+
   test('voucher list reads every API page without issuing', () async {
     FlutterSecureStorage.setMockInitialValues({});
     await const FlutterSecureStorage().write(
@@ -183,7 +317,7 @@ void main() {
     expect(find.text('20 vouchers'), findsOneWidget);
     await tester.tap(find.text('Review and generate'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO-ONLY'), findsOneWidget);
+    expect(find.text('DEMO1234'), findsOneWidget);
     expect(find.text('Not redeemable'), findsOneWidget);
     expect(api.writes, 0);
     await tester.tap(find.text('Generate 20 vouchers'));
@@ -232,6 +366,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Makundi ya vocha'), findsOneWidget);
     expect(find.text('Kagua na uunde'), findsOneWidget);
+    await tester.tap(find.text('Kagua na uunde'));
+    await tester.pumpAndSettle();
+    expect(find.text('MFANO123'), findsOneWidget);
+    expect(find.text('Haiwezi kutumika'), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(api.writes, 0);
   });

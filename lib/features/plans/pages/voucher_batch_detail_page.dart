@@ -15,6 +15,7 @@ import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
+import '../plan_display.dart';
 
 enum _BatchView { detail, export, revoke }
 
@@ -468,7 +469,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
     final displayId =
         context.read<VoucherRepository>() is FixtureOwnerRepository
         ? 'VB-001'
-        : batch.batchId;
+        : voucherBatchReference(batch.batchId);
     final site = detail.siteName ?? strings.text('locationNotReported');
     final plan = detail.planName;
     return _view == _BatchView.revoke
@@ -517,10 +518,33 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
               const SizedBox(height: 3),
               Text(
                 strings.text('redeemedUnusedDynamic', {
-                  'redeemed': batch.redeemedCount ?? 0,
-                  'unused': batch.unusedCount ?? 0,
+                  'redeemed': batch.redeemedCount ?? '—',
+                  'unused': batch.unusedCount ?? '—',
                 }),
                 style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(
+                    Icons.qr_code_2_rounded,
+                    size: 19,
+                    color: context.ownerColors.accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      strings.text('viewUnusedCodes'),
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: context.ownerColors.accent,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: context.ownerColors.accent,
+                  ),
+                ],
               ),
             ],
           ),

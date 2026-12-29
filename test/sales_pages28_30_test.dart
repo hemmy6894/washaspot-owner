@@ -128,7 +128,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(NavigationDestination).at(3));
+    await tester.tap(find.text('Sales'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.widgetWithText(FilledButton, 'View and reconcile payments'),

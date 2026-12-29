@@ -1,12 +1,11 @@
+import '../location_layout.dart';
+import 'add_location_page.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
 import '../../routers/pages/router_detail_page.dart';
 import 'access_point_detail_page.dart';
 import 'access_point_setup_page.dart';
@@ -27,8 +26,8 @@ class _SiteDetailPageState extends State<SiteDetailPage> {
   Future<OwnerSite>? _siteFuture;
   late String _siteName;
   bool _choosingDevice = false;
-  String _selectedDevice = 'router';
-  bool _siteReady = false;
+  String? _guestWifiName;
+
   int _siteLoadVersion = 0;
 
   @override
@@ -39,12 +38,14 @@ class _SiteDetailPageState extends State<SiteDetailPage> {
   }
 
   void _reloadSite() {
-    _siteReady = false;
     final version = ++_siteLoadVersion;
     final siteId = widget.siteId;
     _siteFuture = siteId == null
         ? null
         : context.read<SiteRepository>().fetchSite(siteId).then((site) {
+            if (mounted && version == _siteLoadVersion) {
+              _guestWifiName = site.guestWifiName;
+            }
             if (mounted &&
                 version == _siteLoadVersion &&
                 site.name.isNotEmpty &&
@@ -53,471 +54,206 @@ class _SiteDetailPageState extends State<SiteDetailPage> {
             }
             return site;
           });
-    _siteFuture?.then((_) {
-      if (mounted && version == _siteLoadVersion) {
-        setState(() => _siteReady = true);
-      }
-    }, onError: (Object _) {});
+  }
+
+  Future<void> _reload() async {
+    setState(_reloadSite);
+    try {
+      await _siteFuture;
+    } catch (_) {
+      /* Handled by the view. */
+    }
+  }
+
+  Future<void> _show(Widget page) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    if (mounted) setState(_reloadSite);
+  }
+
+  void _choose(String type) {
+    _continueDevice(type);
   }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return PopScope(
-      canPop: !_choosingDevice,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _choosingDevice) {
-          setState(() => _choosingDevice = false);
-        }
-      },
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: _choosingDevice ? strings.text('addDevice') : _siteName,
-          showDivider: true,
-          leading: _choosingDevice
-              ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => setState(() => _choosingDevice = false),
-                )
-              : null,
-        ),
-        bottomNavigationBar: OwnerBottomNavigation(
-          selectedIndex: 1,
-          hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-          onDestinationSelected: (index) {
-            final app = context.read<AppController>();
-            if (_choosingDevice) {
-              setState(() => _choosingDevice = false);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted) return;
-                Navigator.of(context).pop();
-                app.requestTab(index);
-              });
-            } else {
-              Navigator.of(context).pop();
-              app.requestTab(index);
-            }
-          },
-        ),
-        body: _choosingDevice
-            ? _deviceChooser(strings, theme)
-            : _siteBody(strings, theme),
-      ),
-    );
-  }
-
-  Widget _siteBody(AppStrings strings, ThemeData theme) {
-    return SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-              children: [
-                FutureBuilder<OwnerSite>(
-                  future: _siteFuture,
-                  builder: (context, snapshot) {
-                    if (widget.siteId == null) {
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(strings.text('siteDetailsNeedId')),
-                        ),
-                      );
-                    }
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: CircularProgressIndicator(),
-                        ),
-                      );
-                    }
-                    if (snapshot.hasError || snapshot.data == null) {
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                strings.text(
-                                  snapshot.error is OwnerRepositoryException
-                                      ? (snapshot.error!
-                                                as OwnerRepositoryException)
-                                            .messageKey
-                                      : 'siteDetailsLoadFailed',
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () => setState(_reloadSite),
-                                child: Text(strings.text('retry')),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                    final site = snapshot.data!;
-                    final fixtureMode =
-                        context.read<AuthRepository>()
-                            is FixtureOwnerRepository &&
-                        site.siteId.startsWith('fixture-');
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          strings.text('siteEquipmentSummary', {
-                            'routers': site.routerCount == null
-                                ? strings.text('siteRouterCountUnavailable')
-                                : strings.text(
-                                    site.routerCount == 1
-                                        ? 'routerCountSingular'
-                                        : 'routerCountPlural',
-                                    {'count': '${site.routerCount}'},
-                                  ),
-                            'accessPoints': strings.text(
-                              site.accessPointCount == null
-                                  ? 'siteApCountUnavailable'
-                                  : site.accessPointCount == 1
-                                  ? 'accessPointCountSingular'
-                                  : 'accessPointCountPlural',
-                              {'count': '${site.accessPointCount}'},
-                            ),
-                          }),
-                          style: theme.textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 14),
-                        if (fixtureMode) ...[
-                          Card(
-                            child: Column(
-                              children: [
-                                _DeviceTile(
-                                  title: strings.text('routerOne'),
-                                  subtitle: strings.text('routerLastSeen'),
-                                  onTap: () => _openFixtureRouter(
-                                    context,
-                                    site,
-                                    strings.text('routerOne'),
-                                  ),
-                                ),
-                                const Divider(
-                                  height: 1,
-                                  indent: 16,
-                                  endIndent: 16,
-                                ),
-                                _DeviceTile(
-                                  title: strings.text('routerThree'),
-                                  subtitle: strings.text('routerTwoLastSeen'),
-                                  onTap: () => _openFixtureRouter(
-                                    context,
-                                    site,
-                                    strings.text('routerThree'),
-                                  ),
-                                ),
-                                const Divider(
-                                  height: 1,
-                                  indent: 16,
-                                  endIndent: 16,
-                                ),
-                                _DeviceTile(
-                                  title: strings.text('lobbyAccessPoint'),
-                                  subtitle: strings.text('apOnlineLastSeen'),
-                                  onTap: () => Navigator.of(context).push<bool>(
-                                    MaterialPageRoute<bool>(
-                                      builder: (_) => AccessPointDetailPage(
-                                        siteName: site.name,
-                                        siteId: site.siteId,
-                                        accessPoint: OwnerAccessPoint(
-                                          apId: 'fixture-ap-lobby',
-                                          name: strings.text(
-                                            'lobbyAccessPoint',
-                                          ),
-                                          compatibility: 'SUPPORTED',
-                                          status: 'ONLINE',
-                                          lastSeenAt: DateTime.now(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        if (!fixtureMode &&
-                            site.routers?.isNotEmpty == true) ...[
-                          Card(
-                            child: Column(
-                              children: [
-                                for (
-                                  var i = 0;
-                                  i < site.routers!.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    const Divider(
-                                      height: 1,
-                                      indent: 16,
-                                      endIndent: 16,
-                                    ),
-                                  _DeviceTile(
-                                    key: ValueKey(site.routers![i].routerId),
-                                    title: site.routers![i].displayName,
-                                    subtitle: _routerSubtitle(
-                                      site.routers![i],
-                                      strings,
-                                    ),
-                                    onTap: () => _openRouter(
-                                      context,
-                                      site,
-                                      site.routers![i],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                        if (!fixtureMode &&
-                            site.accessPoints?.isNotEmpty == true) ...[
-                          const SizedBox(height: 12),
-                          Card(
-                            child: Column(
-                              children: [
-                                for (
-                                  var i = 0;
-                                  i < site.accessPoints!.length;
-                                  i++
-                                ) ...[
-                                  if (i > 0)
-                                    const Divider(
-                                      height: 1,
-                                      indent: 16,
-                                      endIndent: 16,
-                                    ),
-                                  _DeviceTile(
-                                    key: ValueKey(site.accessPoints![i].apId),
-                                    title: site.accessPoints![i].name,
-                                    subtitle: strings.text(
-                                      site.accessPoints![i].status == 'ONLINE'
-                                          ? 'reportingNormally'
-                                          : site
-                                                    .accessPoints![i]
-                                                    .compatibility ==
-                                                'UNSUPPORTED'
-                                          ? 'telemetryUnsupported'
-                                          : 'apStatusUnknown',
-                                    ),
-                                    onTap: () => Navigator.of(context)
-                                        .push<bool>(
-                                          MaterialPageRoute<bool>(
-                                            builder: (_) =>
-                                                AccessPointDetailPage(
-                                                  siteName: site.name,
-                                                  siteId: site.siteId,
-                                                  accessPoint:
-                                                      site.accessPoints![i],
-                                                ),
-                                          ),
-                                        ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                        if (!fixtureMode && site.routers == null) ...[
-                          Text(
-                            strings.text('routerInventoryUnavailable'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                        if (!fixtureMode && site.routers?.isEmpty == true)
-                          Text(
-                            strings.text('siteNoRouters'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        if (!fixtureMode && site.accessPointCount == null) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            strings.text('siteApInventoryUnavailable'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-              ],
+    final u = LocationLayout(context), t = AppStrings.of(context).text;
+    if (_choosingDevice) {
+      void back() => setState(() => _choosingDevice = false);
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) back();
+        },
+        child: u.page(u.l('Add device', 'Ongeza kifaa'), [
+          u.txt(_siteName, 16, u.muted, bold),
+          u.gap(18),
+          u.tap(
+            u.info(
+              Icons.router_outlined,
+              u.l('MikroTik router', 'Ruta ya MikroTik'),
+              u.l(
+                'Manages guest sign-in and passes.',
+                'Inasimamia kuingia na vibali.',
+              ),
+              link: true,
             ),
+            () => _choose('router'),
           ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 9),
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: theme.colorScheme.outline)),
+          u.gap(13),
+          u.tap(
+            u.info(
+              Icons.wifi_rounded,
+              u.l('Access point', 'Kifaa cha Wi-Fi'),
+              u.l(
+                'Shares Wi-Fi at this location.',
+                'Husambaza Wi-Fi katika eneo hili.',
+              ),
+              link: true,
             ),
-            child: Column(
-              children: [
-                PrimaryButton(
-                  label: strings.text('addRouterOrAp'),
-                  cornerRadius: 12,
-                  onPressed: _siteReady
-                      ? () => setState(() => _choosingDevice = true)
-                      : null,
-                ),
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: !_siteReady
-                      ? null
-                      : () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) => AccessPointUptimePage(
-                              siteName: _siteName,
-                              siteId: widget.siteId,
-                            ),
-                          ),
-                        ),
-                  child: Text(strings.text('viewSiteUptime')),
-                ),
-              ],
-            ),
+            () => _choose('ap'),
           ),
-        ],
-      ),
-    );
-  }
-
-  void _openRouter(BuildContext context, OwnerSite site, OwnerRouter router) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => RouterDetailPage(
-          router: RouterSummary(
-            name: router.displayName,
-            site: site.name,
-            minutesSinceReport: 0,
-            routerId: router.routerId,
-            siteId: site.siteId,
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openFixtureRouter(BuildContext context, OwnerSite site, String name) {
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => RouterDetailPage(
-          router: RouterSummary(
-            name: name,
-            site: site.name,
-            minutesSinceReport: 1,
-            routerId:
-                'fixture-router-${name.toLowerCase().replaceAll(' ', '-')}',
-            siteId: site.siteId,
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _routerSubtitle(OwnerRouter router, AppStrings strings) {
-    final reachability = switch (router.status) {
-      'REACHABLE' => strings.text('sitePrivateReachable'),
-      'UNREACHABLE' => strings.text('sitePrivateUnreachable'),
-      _ => strings.text('sitePrivateUnverified'),
-    };
-    final guest = switch (router.guestReadiness) {
-      'READY' => strings.text('siteGuestReady'),
-      'FAILED' => strings.text('siteGuestFailed'),
-      _ => strings.text('siteGuestUnverified'),
-    };
-    final seenAt = router.lastSeenAt;
-    if (seenAt == null) {
-      return '$reachability · $guest · ${strings.text('notReported')}';
+        ], onBack: back),
+      );
     }
-    final minutes = DateTime.now()
-        .difference(seenAt)
-        .inMinutes
-        .clamp(0, 999999);
-    final lastReport = minutes < 2
-        ? strings.text('lastReportedOne')
-        : minutes < 60
-        ? strings.text('lastReportedPlural', {'count': minutes})
-        : minutes < 1440
-        ? strings.text('siteLastReportedHours', {'count': minutes ~/ 60})
-        : strings.text('siteLastReportedDays', {'count': minutes ~/ 1440});
-    return '$reachability · $guest · $lastReport';
-  }
-
-  Widget _deviceChooser(AppStrings strings, ThemeData theme) {
-    return SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-              children: [
-                Text(
-                  strings.text('siteDeviceTypeHint', {'site': _siteName}),
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 20),
-                Card(
-                  child: Column(
-                    children: [
-                      _DeviceTile(
-                        title: strings.text('mikrotikRouter'),
-                        subtitle: strings.text('registerVerifyGuestAccess'),
-                        selected: _selectedDevice == 'router',
-                        onTap: () => setState(() => _selectedDevice = 'router'),
-                      ),
-                      const Divider(height: 1, indent: 16, endIndent: 16),
-                      _DeviceTile(
-                        title: strings.text('accessPoint'),
-                        subtitle: strings.text('monitoringDeviceHint'),
-                        selected: _selectedDevice == 'ap',
-                        onTap: () => setState(() => _selectedDevice = 'ap'),
-                      ),
-                    ],
+    return FutureBuilder<OwnerSite>(
+      future: _siteFuture,
+      builder: (context, snapshot) {
+        final site = snapshot.data;
+        if (site == null || snapshot.connectionState != ConnectionState.done) {
+          return u.page(_siteName, [
+            if (widget.siteId == null)
+              u.txt(t('siteDetailsNeedId'))
+            else if (snapshot.hasError)
+              u.error(snapshot.error, retryAction: _reload)
+            else
+              const Center(child: CircularProgressIndicator()),
+          ]);
+        }
+        final fixture =
+            context.read<AuthRepository>() is FixtureOwnerRepository &&
+            site.siteId.startsWith('fixture-');
+        final routers =
+            site.routers ??
+            [
+              if (fixture)
+                for (final key in ['routerOne', 'routerThree'])
+                  OwnerRouter(
+                    routerId:
+                        'fixture-router-${t(key).toLowerCase().replaceAll(" ", "-")}',
+                    siteId: site.siteId,
+                    displayName: t(key),
+                    status: 'ONLINE',
                   ),
+            ];
+        final aps =
+            site.accessPoints ??
+            [
+              if (fixture)
+                OwnerAccessPoint(
+                  apId: 'fixture-ap-lobby',
+                  name: t('lobbyAccessPoint'),
+                  compatibility: 'SUPPORTED',
+                  status: 'ONLINE',
                 ),
-              ],
+            ];
+        return u.heroPage(
+          _siteName,
+          site.guestWifiName ?? site.timeZone,
+          [
+            u.scores(
+              '${site.routerCount ?? site.routers?.length ?? "—"}',
+              '${site.accessPointCount ?? site.accessPoints?.length ?? "—"}',
+              '${site.activeSessionCount ?? "—"}',
             ),
-          ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 9),
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: theme.colorScheme.outline)),
-            ),
-            child: Column(
-              children: [
-                PrimaryButton(
-                  label: strings.text('continue'),
-                  cornerRadius: 12,
-                  onPressed: _continueDevice,
+            u.gap(21),
+            u.h(u.l('Routers', 'Ruta')),
+            u.gap(10),
+            if (routers.isNotEmpty)
+              u.group([
+                for (final router in routers)
+                  u.routerItem(
+                    router,
+                    () => _show(
+                      RouterDetailPage(
+                        router: RouterSummary(
+                          name: router.displayName,
+                          site: site.name,
+                          minutesSinceReport: 0,
+                          routerId: router.routerId,
+                          siteId: site.siteId,
+                        ),
+                      ),
+                    ),
+                  ),
+              ])
+            else
+              u.note(
+                Icons.router_outlined,
+                t(
+                  site.routerCount == 0
+                      ? 'siteNoRouters'
+                      : 'routerInventoryUnavailable',
                 ),
-                const SizedBox(height: 4),
-                TextButton(
-                  onPressed: () => setState(() => _choosingDevice = false),
-                  child: Text(strings.text('cancel')),
+              ),
+            u.gap(20),
+            u.tap(
+              u.h(u.aps, u.l('View uptime', 'Muda wa huduma')),
+              () => _show(
+                AccessPointUptimePage(
+                  site: site,
+                  siteName: site.name,
+                  siteId: site.siteId,
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
+            u.gap(10),
+            if (aps.isNotEmpty)
+              u.group([
+                for (final ap in aps)
+                  u.apItem(
+                    ap,
+                    () => _show(
+                      AccessPointDetailPage(
+                        siteName: site.name,
+                        siteId: site.siteId,
+                        accessPoint: ap,
+                      ),
+                    ),
+                  ),
+              ])
+            else
+              u.note(
+                Icons.wifi_rounded,
+                site.accessPointCount == 0
+                    ? u.l('No access points yet', 'Bado hakuna vifaa')
+                    : t('siteApInventoryUnavailable'),
+              ),
+            u.gap(18),
+            u.primary(
+              u.l('Add device', 'Ongeza kifaa'),
+              ic: Icons.add_rounded,
+              onPressed: () => setState(() => _choosingDevice = true),
+            ),
+          ],
+          parent: u.sites,
+          icon: Icons.edit_outlined,
+          action: () => _show(AddLocationPage(site: site)),
+          label: u.l('Edit location', 'Hariri eneo'),
+          refresh: _reload,
+        );
+      },
     );
   }
 
-  Future<void> _continueDevice() async {
-    if (_selectedDevice == 'router') {
+  Future<void> _continueDevice(String type) async {
+    if (type == 'router') {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) =>
-              ConnectRouterPage(siteName: _siteName, siteId: widget.siteId),
+          builder: (_) => ConnectRouterPage(
+            siteName: _siteName,
+            siteId: widget.siteId,
+            guestWifiName: _guestWifiName,
+          ),
         ),
       );
     } else {
@@ -542,41 +278,4 @@ class _SiteDetailPageState extends State<SiteDetailPage> {
       });
     }
   }
-}
-
-class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    this.selected = false,
-    this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-    dense: true,
-    minVerticalPadding: 8,
-    title: Text(
-      title,
-      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: Theme.of(context).colorScheme.onSurface,
-        fontSize: 13,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-    subtitle: Text(
-      subtitle,
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
-    ),
-    selected: selected,
-    trailing: onTap == null ? null : const Icon(Icons.chevron_right_rounded),
-    onTap: onTap,
-  );
 }

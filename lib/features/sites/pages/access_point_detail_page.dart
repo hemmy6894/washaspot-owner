@@ -1,14 +1,9 @@
+import '../location_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../app/app_controller.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
 import 'uptime_event_history_page.dart';
 
 class AccessPointDetailPage extends StatefulWidget {
@@ -49,165 +44,91 @@ class _AccessPointDetailPageState extends State<AccessPointDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: widget.accessPoint?.name ?? strings.text('accessPointDetails'),
-      ),
-      bottomNavigationBar: OwnerBottomNavigation(
-        selectedIndex: 1,
-        hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-        onDestinationSelected: (index) {
-          final app = context.read<AppController>();
-          Navigator.of(context).popUntil((route) => route.isFirst);
-          app.requestTab(index);
-        },
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 18, 18, 20),
-                children: [
-                  FutureBuilder<OwnerAccessPoint?>(
-                    future: _accessPoint,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(widget.siteName),
-                            const SizedBox(height: 16),
-                            const Center(child: CircularProgressIndicator()),
-                          ],
-                        );
-                      }
-                      final accessPoint = snapshot.data;
-                      if (snapshot.hasError || accessPoint == null) {
-                        final error = snapshot.error;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(widget.siteName),
-                            const SizedBox(height: 16),
-                            NoticeCard(
-                              title: strings.text('apDetailsLoadFailed'),
-                              message: strings.text(
-                                error is OwnerRepositoryException
-                                    ? error.messageKey
-                                    : 'apiRequestFailed',
-                              ),
-                              color: Theme.of(context).colorScheme.error,
-                              surface: context.ownerColors.dangerSurface,
-                              showAccentBar: true,
-                            ),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: context.ownerColors.accent,
-                              ),
-                              onPressed: () => setState(_loadAccessPoint),
-                              child: Text(strings.text('retry')),
-                            ),
-                          ],
-                        );
-                      }
-                      final lastSeenAt = accessPoint.lastSeenAt;
-                      final isOnline =
-                          accessPoint.status == 'ONLINE' && lastSeenAt != null;
-                      final isUnsupported =
-                          accessPoint.compatibility == 'UNSUPPORTED';
-                      final statusKey = isUnsupported
-                          ? 'telemetryUnsupported'
-                          : isOnline
-                          ? 'reportingNormally'
-                          : 'apStatusUnknown';
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${widget.siteName} · ${strings.text(statusKey)}',
-                          ),
-                          const SizedBox(height: 16),
-                          NoticeCard(
-                            title: accessPoint.compatibility == 'UNSUPPORTED'
-                                ? strings.text('telemetryUnsupported')
-                                : strings.text(
-                                    isOnline
-                                        ? 'reportingNormally'
-                                        : 'apStatusUnknown',
-                                  ),
-                            message: isOnline
-                                ? strings
-                                      .text('lastSeenAtTime')
-                                      .replaceAll(
-                                        '{time}',
-                                        MaterialLocalizations.of(context)
-                                            .formatTimeOfDay(
-                                              TimeOfDay.fromDateTime(
-                                                lastSeenAt.toLocal(),
-                                              ),
-                                            ),
-                                      )
-                                : strings.text('accessPointMonitoringNotice'),
-                            color: isOnline
-                                ? context.ownerColors.success
-                                : context.ownerColors.warning,
-                            surface: isOnline
-                                ? context.ownerColors.successSurface
-                                : context.ownerColors.warningSurface,
-                            showAccentBar: true,
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  Card(
-                    child: ListTile(
-                      title: Text(strings.text('sevenDayView')),
-                      subtitle: Text(strings.text('monitoringWaitTelemetry')),
-                    ),
-                  ),
-                ],
+    final u = LocationLayout(context);
+    return FutureBuilder<OwnerAccessPoint?>(
+      future: _accessPoint,
+      builder: (context, snapshot) {
+        final ap = snapshot.data;
+        return u.page(
+          ap?.name ?? widget.accessPoint?.name ?? u.aps,
+          [
+            if (snapshot.connectionState != ConnectionState.done)
+              const Center(child: CircularProgressIndicator())
+            else if (ap == null) ...[
+              u.txt(u.strings.text('apDetailsLoadFailed')),
+              u.error(
+                snapshot.error,
+                retryAction: () => setState(_loadAccessPoint),
               ),
-            ),
-            Container(
-              padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Theme.of(context).colorScheme.outline),
+            ] else ...[
+              u.contextRow(widget.siteName),
+              u.gap(19),
+              u.box(
+                u.col([
+                  u.lane([
+                    u.disc(Icons.wifi_rounded, d: 49),
+                    u.sp(13),
+                    Expanded(
+                      child: u.col([
+                        u.txt(u.device(ap.deviceType), 17, u.ink, bold),
+                        u.gap(4),
+                        u.txt(
+                          u.l('Access point', 'Kifaa cha Wi-Fi'),
+                          14,
+                          u.muted,
+                        ),
+                      ]),
+                    ),
+                    if (ap.status == 'ONLINE' || ap.status == 'OFFLINE')
+                      u.fit(
+                        u.badge(
+                          ap.status == 'ONLINE'
+                              ? u.online
+                              : u.l('Offline', 'Haipo'),
+                          type: ap.status == 'ONLINE' ? 0 : 1,
+                        ),
+                      ),
+                  ]),
+                  u.gap(17),
+                  u.line(),
+                  u.detail(
+                    u.l('Last seen', 'Mara ya mwisho'),
+                    u.lastSeen(ap.lastSeenAt),
+                  ),
+                  u.line(),
+                  u.detail(u.l('Uptime', 'Muda wa huduma'), '—'),
+                ]),
+                y: 16,
+              ),
+              u.gap(19),
+              u.note(
+                Icons.info_outline_rounded,
+                u.l(
+                  'No monitoring data for this device yet.',
+                  'Bado hakuna taarifa za kifaa hiki.',
                 ),
               ),
-              child: Column(
-                children: [
-                  PrimaryButton(
-                    label: strings.text('viewEventHistory'),
-                    onPressed: widget.siteId == null
-                        ? null
-                        : () => Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => UptimeEventHistoryPage(
-                                siteName: widget.siteName,
-                                siteId: widget.siteId,
-                                backLabelKey: 'backToAccessPoint',
-                              ),
-                            ),
-                          ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: context.ownerColors.accent,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: Text(strings.text('backToSite')),
-                  ),
-                ],
-              ),
-            ),
+            ],
           ],
-        ),
-      ),
+          actions: [
+            if (ap != null)
+              u.primary(
+                u.l('Event history', 'Historia ya matukio'),
+                ic: Icons.history_rounded,
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => UptimeEventHistoryPage(
+                      siteName: widget.siteName,
+                      siteId: widget.siteId,
+                      backLabelKey: 'backToAccessPoint',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

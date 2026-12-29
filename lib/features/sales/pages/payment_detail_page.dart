@@ -8,6 +8,7 @@ import '../../../shared/widgets/notice_card.dart';
 import '../../../shared/widgets/owner_app_bar.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/secondary_text_button.dart';
+import '../../plans/plan_duration.dart';
 import '../sales_display.dart';
 import '../widgets/sales_bottom_navigation.dart';
 
@@ -45,13 +46,13 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
 
   String _planLabel(OwnerGuestSale sale, AppStrings strings) {
     final duration = sale.durationSeconds;
-    if (duration != null && duration > 0 && duration % 86400 == 0) {
-      return strings.text('dayPass', {'count': duration ~/ 86400});
-    }
-    if (duration != null && duration > 0 && duration % 3600 == 0) {
-      return strings.text('hourPass', {'count': duration ~/ 3600});
-    }
-    return sale.packageName ?? '';
+    if (duration == null || duration <= 0) return sale.packageName ?? '';
+    final period = PlanDuration.fromSeconds(duration, name: sale.packageName);
+    return switch (period.unit) {
+      PlanUnit.day => strings.text('dayPass', {'count': period.count}),
+      PlanUnit.hour => strings.text('hourPass', {'count': period.count}),
+      _ => period.label(strings),
+    };
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -12,12 +14,14 @@ import 'package:washaspot_owner/features/subscription/widgets/renewal_payment_sh
 class _RenewalRepository implements SubscriptionRepository {
   _RenewalRepository({
     this.conflict = false,
+    this.wrongInvoice = false,
     this.pendingRenewalId,
     this.paymentStatus = 'PENDING',
     this.entitlementStatus = 'PENDING',
   });
 
   final bool conflict;
+  final bool wrongInvoice;
   final String? pendingRenewalId;
   final String paymentStatus;
   final String entitlementStatus;
@@ -53,7 +57,7 @@ class _RenewalRepository implements SubscriptionRepository {
     }
     return RenewalStatus(
       renewalId: 'renewal-1',
-      invoiceId: 'invoice-1',
+      invoiceId: wrongInvoice ? 'different' : 'invoice-1',
       paymentStatus: paymentStatus,
       entitlementStatus: entitlementStatus,
       validUntil: paymentStatus == 'CONFIRMED' ? DateTime(2027, 2, 12) : null,
@@ -63,11 +67,11 @@ class _RenewalRepository implements SubscriptionRepository {
   @override
   Future<RenewalStatus> fetchRenewalStatus(String renewalId) async {
     statusReads++;
-    return const RenewalStatus(
+    return RenewalStatus(
       renewalId: 'renewal-1',
-      invoiceId: 'invoice-1',
-      paymentStatus: 'PENDING',
-      entitlementStatus: 'PENDING',
+      invoiceId: wrongInvoice ? 'different' : 'invoice-1',
+      paymentStatus: paymentStatus,
+      entitlementStatus: entitlementStatus,
     );
   }
 
@@ -77,6 +81,17 @@ class _RenewalRepository implements SubscriptionRepository {
 
   @override
   Future<List<OwnerInvoice>> fetchInvoices() => throw UnimplementedError();
+}
+
+class _DeferredPreview extends _RenewalRepository {
+  final first = Completer<RenewalPreview>();
+  int reads = 0;
+
+  @override
+  Future<RenewalPreview> fetchRenewalPreview() {
+    if (++reads == 1) return first.future;
+    return super.fetchRenewalPreview();
+  }
 }
 
 class _PaidDashboardFixture extends FixtureOwnerRepository {
@@ -113,7 +128,10 @@ class _PaidDashboardFixture extends FixtureOwnerRepository {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  Future<Widget> sheet(_RenewalRepository repository) async {
+  Future<Widget> sheet(
+    _RenewalRepository repository, {
+    OwnerInvoice? invoice,
+  }) async {
     final preferences = await SharedPreferences.getInstance();
     final controller = AppController(preferences)
       ..signIn(
@@ -131,7 +149,7 @@ void main() {
       ],
       child: MaterialApp(
         theme: WashaSpotTheme.light(),
-        home: const Scaffold(body: RenewalPaymentSheet()),
+        home: Scaffold(body: RenewalPaymentSheet(invoice: invoice)),
       ),
     );
   }
@@ -200,7 +218,7 @@ void main() {
     );
     await tester.pumpWidget(await sheet(repository));
     await tester.pumpAndSettle();
-    expect(find.text('Access restored'), findsNothing);
+    expect(find.text('Subscription renewed'), findsNothing);
     expect(find.text('Check payment status'), findsOneWidget);
   });
 
@@ -220,7 +238,7 @@ void main() {
     await tester.tap(find.text('Request payment · TZS 15,000'));
     await tester.pumpAndSettle();
     expect(repository.requests, 1);
-    expect(find.text('Renewal failed'), findsWidgets);
+    expect(find.text('Payment failed'), findsWidgets);
     expect(repository.requests, 1);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
@@ -247,7 +265,7 @@ void main() {
     await tester.tap(find.text('Request payment · TZS 15,000'));
     await tester.pumpAndSettle();
     expect(repository.requests, 1);
-    expect(find.text('Next renewal on 12 February.'), findsOneWidget);
+    expect(find.text('12 Feb 2027'), findsOneWidget);
     expect(find.text('Done'), findsOneWidget);
   });
 
@@ -282,10 +300,141 @@ void main() {
     await tester.tap(find.text('Request payment · TZS 15,000'));
     await tester.pumpAndSettle();
     expect(find.text('Done'), findsOneWidget);
+    expect(repository.dashboardReads, 2);
+    expect(app.hasSubscriptionAccess, isTrue);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
-    expect(repository.dashboardReads, greaterThanOrEqualTo(2));
+    expect(repository.dashboardReads, 2);
     expect(app.hasSubscriptionAccess, isTrue);
     expect(find.text('Create vouchers'), findsOneWidget);
   });
+
+  testWidgets('another invoice or changed amount never opens a payment form', (
+    tester,
+  ) async {
+    final repo = _RenewalRepository();
+    for (final invoice in const [
+      OwnerInvoice(
+        invoiceId: 'old',
+        amount: 15000,
+        currency: 'TZS',
+        status: 'PENDING',
+      ),
+      OwnerInvoice(
+        invoiceId: 'invoice-1',
+        amount: 12000,
+        currency: 'TZS',
+        status: 'PENDING',
+      ),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(await sheet(repo, invoice: invoice));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('invoice has changed'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(repo.requests, 0);
+    }
+  });
+  testWidgets(
+    'a confirmed status for a different invoice cannot restore access',
+    (tester) async {
+      final repo = _RenewalRepository(
+        pendingRenewalId: 'renewal-1',
+        wrongInvoice: true,
+        paymentStatus: 'CONFIRMED',
+        entitlementStatus: 'ACTIVE',
+      );
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check payment status'));
+      await tester.pumpAndSettle();
+      expect(repo.statusReads, 2);
+      expect(repo.requests, 0);
+      expect(find.text('Subscription renewed'), findsNothing);
+      expect(find.text('Payment unverified'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'confirmed without active access survives closing and reopening the sheet',
+    (tester) async {
+      final repo = _RenewalRepository(paymentStatus: 'CONFIRMED');
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '0712345678');
+      await tester.pump();
+      await tester.tap(find.text('Request payment · TZS 15,000'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pumpAndSettle();
+      expect(repo.statusReads, 1);
+      expect(repo.requests, 1);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Subscription renewed'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'empty phone and rapid submit do not create extra renewal attempts',
+    (tester) async {
+      final repo = _RenewalRepository();
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pumpAndSettle();
+      final action = find.text('Request payment · TZS 15,000');
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(repo.requests, 0);
+      await tester.enterText(find.byType(TextField), '0712345678');
+      await tester.pump();
+      await tester.tap(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(repo.requests, 1);
+      expect(find.text('Payment pending'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'slow and denied renewal previews cannot initiate payment and retry is read-only',
+    (tester) async {
+      final repo = _DeferredPreview();
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      repo.first.completeError(
+        const OwnerRepositoryException('permissionDenied'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('do not have permission'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      expect(repo.reads, 2);
+      expect(repo.requests, 0);
+    },
+  );
+  testWidgets(
+    'the phone field and validation remain reachable with the keyboard open',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      final repo = _RenewalRepository();
+      await tester.pumpWidget(await sheet(repo));
+      await tester.pumpAndSettle();
+      final action = find.text('Request payment · TZS 15,000');
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the mobile-money phone number.'), findsOneWidget);
+      expect(repo.requests, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

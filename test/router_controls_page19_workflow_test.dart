@@ -138,6 +138,19 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets(
+    'shutdown has no identity or submit action with the API repository',
+    (tester) async {
+      final fixture = _ActionApiFixture();
+      await _open(tester, fixture);
+      await tester.tap(find.text('Shut down'));
+      await tester.pumpAndSettle();
+      expect(find.text('Test environment only'), findsOneWidget);
+      expect(find.text('Verify identity'), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
+      expect([fixture.previews, fixture.posts, fixture.checks], [0, 0, 0]);
+    },
+  );
   for (final language in ['en', 'sw']) {
     for (final mode in ['light', 'dark']) {
       testWidgets('11 pause review is read only in $language $mode', (
@@ -146,12 +159,12 @@ void main() {
         final fixture = _ActionApiFixture();
         await _open(tester, fixture, language: language, mode: mode);
         expect(find.byType(RouterControlsPage), findsOneWidget);
-        await tester.tap(find.byType(FilledButton).first);
+        await tester.tap(find.byIcon(Icons.pause_rounded).first);
         await tester.pumpAndSettle();
         expect(fixture.previews, 1);
         expect(fixture.posts, 0);
         expect(find.textContaining('32'), findsNothing);
-        expect(find.byType(NavigationBar), findsWidgets);
+        expect(find.byType(BackButton), findsWidgets);
         expect(tester.takeException(), isNull);
         await tester.tap(find.byIcon(Icons.arrow_back).first);
         await tester.pumpAndSettle();
@@ -163,19 +176,22 @@ void main() {
   testWidgets('13 and 36 keep one request and read its status', (tester) async {
     final fixture = _ActionApiFixture();
     await _open(tester, fixture);
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.byIcon(Icons.pause_rounded).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm pause'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Pause guest Wi-Fi'));
     await tester.pumpAndSettle();
     expect(fixture.posts, 1);
     expect(fixture.postedKey, isNotEmpty);
-    expect(find.text('Pause requested'), findsOneWidget);
+    expect(find.text('Request sent'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
     expect(fixture.checks, 1);
     expect(fixture.posts, 1);
-    expect(find.text('Action not confirmed'), findsOneWidget);
-    expect(find.text('What to do next'), findsOneWidget);
+    expect(find.text('Not verified'), findsOneWidget);
+    expect(
+      find.textContaining('Check the status before trying again'),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
     expect(fixture.checks, 2);
@@ -185,11 +201,11 @@ void main() {
   testWidgets('pause success waits for confirmed readback', (tester) async {
     final fixture = _ActionApiFixture(checkStatus: 'CONFIRMED');
     await _open(tester, fixture);
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.byIcon(Icons.pause_rounded).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm pause'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Pause guest Wi-Fi'));
     await tester.pumpAndSettle();
-    expect(find.text('Pause requested'), findsOneWidget);
+    expect(find.text('Request sent'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
     expect(find.text('Guest Wi-Fi paused'), findsOneWidget);

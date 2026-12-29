@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
+import '../billing_layout.dart';
 import 'invoice_detail_page.dart';
 
 class InvoicesPage extends StatefulWidget {
@@ -28,107 +27,87 @@ class _InvoicesPageState extends State<InvoicesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('ownerInvoices')),
-      body: FutureBuilder<List<OwnerInvoice>>(
-        future: _invoices,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return _InvoicesState(
-              message: strings.text('apiRequestFailed'),
-              action: TextButton(
-                onPressed: () => setState(_load),
-                child: Text(strings.text('retry')),
-              ),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final invoices = snapshot.data!;
-          if (invoices.isEmpty) {
-            return Center(child: Text(strings.text('noInvoices')));
-          }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-            children: [
-              Text(
-                strings.text('ownerSubscriptionsOnly'),
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              for (final invoice in invoices)
-                _InvoiceTile(
-                  invoice: invoice,
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => InvoiceDetailPage(
-                        invoiceNumber: invoice.invoiceId,
-                        month: invoice.issuedAt == null
-                            ? strings.text('notAvailable')
-                            : MaterialLocalizations.of(
-                                context,
-                              ).formatMediumDate(invoice.issuedAt!.toLocal()),
-                        amount: '${invoice.currency} ${invoice.amount}',
-                        isPaid: invoice.status == 'CONFIRMED',
-                        status: _statusLabel(strings, invoice.status),
-                        title: strings.text('invoiceDetail'),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
+    return FutureBuilder<List<OwnerInvoice>>(
+      future: _invoices,
+      builder: (context, state) {
+        final ui = _InvoicesLayout(context);
+        final title = ui.l('Invoices', 'Ankara');
+        if (!state.hasData) {
+          return ui.readState(title, state, () => setState(_load));
+        }
+        if (state.requireData.isEmpty) {
+          return ui.page(title, [
+            ui.info(
+              Icons.receipt_long_outlined,
+              ui.strings.text('noInvoices'),
+              ui.business,
+            ),
+          ]);
+        }
+        return ui.invoices(state.requireData);
+      },
     );
   }
-
-  String _statusLabel(AppStrings strings, String status) => switch (status) {
-    'CONFIRMED' => strings.text('confirmed'),
-    'FAILED' => strings.text('failed'),
-    'RECONCILIATION_REQUIRED' => strings.text('paymentUnverified'),
-    _ => strings.text('unpaid'),
-  };
 }
 
-class _InvoiceTile extends StatelessWidget {
-  const _InvoiceTile({required this.invoice, required this.onTap});
-
-  final OwnerInvoice invoice;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      leading: Icon(
-        invoice.status == 'CONFIRMED'
-            ? Icons.receipt_long_outlined
-            : Icons.receipt_long_rounded,
-      ),
-      title: Text(invoice.invoiceId),
-      subtitle: Text(
-        '${invoice.currency} ${invoice.amount} · ${invoice.status}',
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
+class _InvoicesLayout extends BillingLayout {
+  _InvoicesLayout(super.context);
+  void open(OwnerInvoice invoice) => Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => InvoiceDetailPage(invoice: invoice)),
   );
-}
-
-class _InvoicesState extends StatelessWidget {
-  const _InvoicesState({required this.message, required this.action});
-
-  final String message;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [Text(message), const SizedBox(height: 12), action],
+  Widget invoices(List<OwnerInvoice> items) => page(l('Invoices', 'Ankara'), [
+    pad(txt(business, 16, muted, bold), 4),
+    gap(17),
+    box(
+      col([
+        for (final (i, item) in items.indexed) ...[
+          if (i > 0) line(),
+          InkWell(
+            onTap: () => open(item),
+            child: pad(
+              lane([
+                disc(
+                  Icons.receipt_long_outlined,
+                  d: 39,
+                  tint: item.status != 'CONFIRMED' ? v.warning : null,
+                  fill: item.status != 'CONFIRMED' ? v.warningSurface : null,
+                ),
+                sp(12),
+                Expanded(
+                  flex: 3,
+                  child: col([
+                    txt(month(item.issuedAt), 15, ink, bold),
+                    gap(4),
+                    Tooltip(
+                      message: item.invoiceId,
+                      child: txt(invoiceLabel(item.invoiceId), 13, muted),
+                    ),
+                  ]),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: col([
+                    fit(txt(money(item.currency, item.amount), 14, ink, bold)),
+                    gap(4),
+                    txt(
+                      invoiceState(item),
+                      13,
+                      item.status != 'CONFIRMED' ? v.warning : accent,
+                      bold,
+                    ),
+                  ], align: CrossAxisAlignment.end),
+                ),
+                sp(7),
+                ico(Icons.chevron_right_rounded, 19, muted),
+              ]),
+              0,
+              18,
+            ),
+          ),
+        ],
+      ]),
+      x: 14,
+      y: 2,
     ),
-  );
+  ]);
 }

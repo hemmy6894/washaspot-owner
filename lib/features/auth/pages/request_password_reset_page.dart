@@ -3,9 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
+import '../auth_scaffold.dart';
+
 import '../../../shared/widgets/secondary_text_button.dart';
 
 class RequestPasswordResetPage extends StatefulWidget {
@@ -52,121 +51,73 @@ class _RequestPasswordResetPageState extends State<RequestPasswordResetPage> {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
 
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: _linkSent
-            ? strings.text('checkInbox')
-            : strings.text('forgotPasswordTitle'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: _linkSent
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  strings.text('passwordRecovery'),
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                                const SizedBox(height: 22),
-                                NoticeCard(
-                                  title: strings.text('checkForResetLink'),
-                                  message: strings.text('resetLinkSentDetail'),
-                                  color: theme.colorScheme.onSurface,
-                                  surface: theme.colorScheme.surface,
-                                  borderColor: theme.colorScheme.outline,
-                                  icon: null,
-                                  padding: const EdgeInsets.all(12),
-                                ),
-                                const SizedBox(height: 24),
-                              ],
-                            )
-                          : Form(
-                              key: _formKey,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    strings.text('resetDescription'),
-                                    style: theme.textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 26),
-                                  Text(
-                                    strings.text('email'),
-                                    style: theme.textTheme.labelLarge,
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextFormField(
-                                    controller: _emailController,
-                                    keyboardType: TextInputType.emailAddress,
-                                    textInputAction: TextInputAction.done,
-                                    autofillHints: const [AutofillHints.email],
-                                    onFieldSubmitted: (_) => _submit(),
-                                    decoration: InputDecoration(
-                                      hintText: strings.text('resetEmailHint'),
-                                    ),
-                                    validator: (value) =>
-                                        value != null &&
-                                            RegExp(
-                                              r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                                            ).hasMatch(value.trim())
-                                        ? null
-                                        : strings.text('invalidEmail'),
-                                  ),
-                                ],
-                              ),
-                            ),
+    return AuthScaffold(
+      title: strings.text(_linkSent ? 'checkInbox' : 'forgotPasswordTitle'),
+      caption: _linkSent
+          ? strings.text('resetLinkSentDetail')
+          : strings.text('resetDescription'),
+      status: _linkSent ? Icons.mark_email_read_outlined : null,
+      content: [
+        if (!_linkSent) ...[
+          Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                authFieldLabel(context, strings.text('email')),
+                TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.email],
+                  onFieldSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(
+                      Icons.mail_outline_rounded,
+                      size: 21,
                     ),
+                    hintText: strings.text('resetEmailHint'),
                   ),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  if (_error != null) ...[
-                    Text(
-                      strings.text(_error!),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  if (_linkSent) ...[
-                    PrimaryButton(
-                      label: strings.text('backToSignIn'),
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                    Center(
-                      child: SecondaryTextButton(
-                        label: strings.text('requestNewLink'),
-                        onPressed: () => setState(() => _linkSent = false),
-                      ),
-                    ),
-                  ] else ...[
-                    PrimaryButton(
-                      label: strings.text('sendResetLink'),
-                      onPressed: _submit,
-                      isLoading: _isLoading,
-                    ),
-                    Center(
-                      child: SecondaryTextButton(
-                        label: strings.text('backToSignIn'),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                  validator: (value) =>
+                      value != null &&
+                          RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                              .hasMatch(value.trim())
+                      ? null
+                      : strings.text('invalidEmail'),
+                ),
+              ],
             ),
           ),
-        ),
-      ),
+          const SizedBox(height: 22),
+        ],
+        if (_error != null) ...[
+          Text(
+            strings.text(_error!),
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_linkSent) ...[
+          AuthAction(
+            label: strings.text('backToSignIn'),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          Center(
+            child: SecondaryTextButton(
+              label: strings.text('requestNewLink'),
+              onPressed: () => setState(() => _linkSent = false),
+            ),
+          ),
+        ] else ...[
+          AuthAction(
+            label: strings.text('sendResetLink'),
+            onPressed: _submit,
+            isLoading: _isLoading,
+          ),
+
+          backToSignIn(context, () => Navigator.of(context).pop()),
+        ],
+      ],
     );
   }
 }

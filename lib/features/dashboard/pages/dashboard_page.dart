@@ -5,7 +5,7 @@ import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
 import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/brand_header.dart';
+import '../../../shared/widgets/owner_layout.dart';
 import '../../../shared/widgets/notice_card.dart';
 import '../../../shared/widgets/owner_bottom_navigation.dart';
 import '../../../shared/widgets/primary_button.dart';
@@ -14,8 +14,9 @@ import '../../routers/pages/router_detail_page.dart';
 import '../../subscription/widgets/renewal_payment_sheet.dart';
 import '../../settings/pages/owner_settings_page.dart';
 import '../../sites/pages/sites_page.dart';
+import '../../../shared/widgets/owner_navigation.dart';
 import '../../sites/pages/add_location_page.dart';
-import '../../sites/pages/connect_router_page.dart';
+import '../../plans/pages/create_wifi_plan_page.dart';
 import '../../plans/pages/wifi_plans_page.dart';
 import '../../plans/pages/voucher_batches_page.dart';
 import '../../sales/pages/sales_page.dart';
@@ -29,6 +30,7 @@ class DashboardShell extends StatefulWidget {
 
 class _DashboardShellState extends State<DashboardShell> {
   int _selectedIndex = 0;
+  int _homeVisits = 0;
   AppController? _appController;
   int _observedHomeRefreshVersion = 0;
   int _observedLocationsRefreshVersion = 0;
@@ -56,7 +58,7 @@ class _DashboardShellState extends State<DashboardShell> {
     }
     if (app.navigationRequestVersion != _observedNavigationRequestVersion) {
       _observedNavigationRequestVersion = app.navigationRequestVersion;
-      setState(() => _selectedIndex = app.requestedTabIndex);
+      _selectTab(app.requestedTabIndex);
     } else if (app.locationsRefreshVersion !=
         _observedLocationsRefreshVersion) {
       _observedLocationsRefreshVersion = app.locationsRefreshVersion;
@@ -65,6 +67,13 @@ class _DashboardShellState extends State<DashboardShell> {
       _observedHomeRefreshVersion = app.homeRefreshVersion;
       setState(() => _selectedIndex = 0);
     }
+  }
+
+  void _selectTab(int index) {
+    setState(() {
+      _selectedIndex = index;
+      if (index == 0) _homeVisits++;
+    });
   }
 
   @override
@@ -78,7 +87,7 @@ class _DashboardShellState extends State<DashboardShell> {
     final app = context.watch<AppController>();
     final hasAccess = app.hasSubscriptionAccess;
     final pages = [
-      DashboardPage(key: ValueKey(app.homeRefreshVersion)),
+      DashboardPage(key: ValueKey((app.homeRefreshVersion, _homeVisits))),
       if (hasAccess)
         SitesPage(key: ValueKey(app.locationsRefreshVersion))
       else
@@ -96,16 +105,14 @@ class _DashboardShellState extends State<DashboardShell> {
         : _selectedIndex;
     return Scaffold(
       body: IndexedStack(index: selectedIndex, children: pages),
-      bottomNavigationBar: OwnerBottomNavigation(
-        selectedIndex: selectedIndex,
-        hasAccess: hasAccess,
-        onDestinationSelected: (index) {
-          if (!hasAccess && index != 0 && index != 4) {
-            return;
-          }
-          setState(() => _selectedIndex = index);
-        },
-      ),
+      bottomNavigationBar: selectedIndex <= 1
+          ? OwnerNavigation(context)
+                .buildBar(hasAccess, _selectTab, selectedIndex)
+          : OwnerBottomNavigation(
+              selectedIndex: selectedIndex,
+              hasAccess: hasAccess,
+              onDestinationSelected: _selectTab,
+            ),
     );
   }
 }
@@ -167,6 +174,7 @@ class _SubscriptionLockedTab extends StatelessWidget {
 class _DashboardPageState extends State<DashboardPage> {
   late Future<DashboardSnapshot> _dashboard;
   String? _expandedMetric;
+  int _loadVersion = 0;
 
   @override
   void initState() {
@@ -176,13 +184,24 @@ class _DashboardPageState extends State<DashboardPage> {
 
   void _load() {
     final app = context.read<AppController>();
-    _dashboard = context
-        .read<DashboardRepository>()
-        .fetchDashboard(app.owner!)
-        .then((snapshot) {
-          app.setSubscriptionStatus(snapshot.subscriptionStatus);
-          return snapshot;
-        });
+    final owner = app.owner!;
+    final version = ++_loadVersion;
+    final request = context.read<DashboardRepository>().fetchDashboard(owner);
+    _dashboard = request.then((snapshot) {
+      if (mounted && version == _loadVersion && app.owner == owner) {
+        app.setSubscriptionStatus(snapshot.subscriptionStatus);
+      }
+      return snapshot;
+    });
+  }
+
+  Future<void> _refresh() async {
+    setState(_load);
+    try {
+      await _dashboard;
+    } catch (_) {
+      // The FutureBuilder below renders the retry action.
+    }
   }
 
   @override
@@ -211,12 +230,15 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
           );
         }
-        return _DashboardContent(
-          snapshot: snapshot.data!,
-          expandedMetric: _expandedMetric,
-          onRenewed: context.read<AppController>().refreshHomeAfterPayment,
-          onExpand: (metric) => setState(
-            () => _expandedMetric = _expandedMetric == metric ? null : metric,
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: _DashboardContent(
+            snapshot: snapshot.data!,
+            expandedMetric: _expandedMetric,
+            onRefresh: _refresh,
+            onExpand: (metric) => setState(
+              () => _expandedMetric = _expandedMetric == metric ? null : metric,
+            ),
           ),
         );
       },
@@ -224,215 +246,576 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
+// Restricted members can read assigned sales without configuring a network.
+bool _canManageSites(OwnerProfile owner) =>
+    !owner.roles.contains('SALES_AGENT') ||
+    owner.roles.contains('ACCOUNT_OWNER') ||
+    owner.roles.contains('NETWORK_OPERATOR');
+
 class _DashboardContent extends StatelessWidget {
   const _DashboardContent({
     required this.snapshot,
     required this.expandedMetric,
     required this.onExpand,
-    required this.onRenewed,
+    required this.onRefresh,
   });
 
   final DashboardSnapshot snapshot;
   final String? expandedMetric;
   final ValueChanged<String> onExpand;
-  final VoidCallback onRenewed;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
     final app = context.watch<AppController>();
-    final isExpired =
+    final expired =
         !snapshot.hasActiveSubscription || app.isSubscriptionExpired;
-    final isSetupComplete = snapshot.setupComplete ?? app.isSetupComplete;
-    final amount = snapshot.wifiSalesTzs == null
-        ? strings.text('dataUnavailable')
-        : formatTzs(snapshot.wifiSalesTzs!);
+    final first =
+        !expired &&
+        _canManageSites(snapshot.owner) &&
+        !(snapshot.setupComplete ?? app.isSetupComplete);
+    final step = switch (snapshot.nextSetupStep) {
+      'ADD_LOCATION' => 0,
+      'CONNECT_AND_VERIFY_ROUTER' => 1,
+      'PUBLISH_FIRST_WIFI_PASS' => 2,
+      _ => app.setupStep.clamp(0, 2),
+    };
+    return _DashboardLayout(context, this, expired, step).home(first);
+  }
 
-    if (!isSetupComplete && !isExpired) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
-        children: [
-          BrandHeader(
-            trailing: CircleAvatar(
-              radius: 19,
-              backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              child: Text(snapshot.owner.initials),
-            ),
-          ),
-          const SizedBox(height: 17),
-          Text(
-            strings.text('dashboard'),
-            style: theme.textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 2),
-          Text(snapshot.owner.businessName, style: theme.textTheme.bodySmall),
-          const SizedBox(height: 14),
-          const SetupChecklistCard(),
-          const SizedBox(height: 12),
-          Text(
-            strings.text('setupTotalsAppear'),
-            style: theme.textTheme.bodySmall,
-            textAlign: TextAlign.center,
-          ),
-        ],
-      );
+  Future<void> continueSetup(BuildContext context, int step) async {
+    final app = context.read<AppController>();
+    if (step == 1) {
+      app.requestTab(1);
+      return;
     }
+    final result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
+        builder: (_) =>
+            step == 0 ? const AddLocationPage() : const CreateWiFiPlanPage(),
+      ),
+    );
+    if (!context.mounted) return;
+    if (result == true && step == 0) {
+      if (snapshot.nextSetupStep == null && app.setupStep == 0) {
+        await app.completeSetupStep();
+      }
+      app.openLocationsAfterSave();
+    }
+    if (context.mounted) await onRefresh();
+  }
+}
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
-      children: [
-        BrandHeader(
-          trailing: CircleAvatar(
-            radius: 19,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            child: Text(
-              snapshot.owner.initials,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: theme.colorScheme.primary,
+class _DashboardLayout extends OwnerLayout {
+  _DashboardLayout(super.context, this.content, this.expired, this.step);
+  final _DashboardContent content;
+  final bool expired;
+  final int step;
+  DashboardSnapshot get snapshot => content.snapshot;
+  String? get expandedMetric => expired ? null : content.expandedMetric;
+  void openVouchers() =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const VoucherBatchesPage()));
+  Future<void> renew() async {
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x8a001f20),
+      builder: (_) => const RenewalPaymentSheet(),
+    );
+  }
+
+  Widget heroRow() => lane([
+    disc(Icons.wifi_rounded, d: 34, fill: foam, tint: deep, r: 11),
+    sp(9),
+    txt('WashaSpot', 20, white, heavy),
+    const Spacer(),
+    Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: const Color(0xffd8faea),
+        border: Border.all(color: white.withAlpha(180)),
+      ),
+      child: fit(txt(snapshot.owner.initials, 14, deep, bold)),
+    ),
+  ]);
+  Widget metric(
+    String label,
+    String n,
+    IconData icon, {
+    required VoidCallback? onTap,
+    bool active = false,
+    bool sales = false,
+    bool expand = false,
+  }) {
+    return Expanded(
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: active ? c.primary : surface,
+        elevation: 0,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: active ? c.primary : border.withAlpha(173)),
+        ),
+        child: InkWell(
+          onTap: expired ? null : onTap,
+          child: pad(
+            col([
+              lane([
+                disc(
+                  icon,
+                  d: 31,
+                  tint: active ? c.onPrimary : accent,
+                  fill: active ? c.onPrimary.withAlpha(38) : mint,
+                  r: 10,
+                ),
+                const Spacer(),
+                if (expand && !expired)
+                  ico(
+                    active
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    20,
+                    active ? c.onPrimary : muted,
+                  )
+                else if (!expired && onTap != null)
+                  ico(Icons.chevron_right_rounded, 19, muted),
+              ]),
+              gap(9),
+              SizedBox(
+                height: 18,
+                child: fit(txt(label, 14, active ? c.onPrimary : muted)),
+              ),
+              gap(2),
+              SizedBox(
+                height: 34,
+                child: fit(
+                  sales && n != "—"
+                      ? lane([
+                          txt('TZS', 14, active ? c.onPrimary : ink, bold),
+                          sp(5),
+                          txt(n, 26, active ? c.onPrimary : ink, heavy),
+                        ])
+                      : txt(n, 27, active ? c.onPrimary : ink, heavy),
+                ),
+              ),
+            ]),
+            16,
+            13,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget metrics() => col([
+    lane([
+      metric(
+        l('Connected sessions', 'Miunganisho'),
+        snapshot.connectedSessions?.toString() ?? '—',
+        Icons.people_alt_outlined,
+        active: expandedMetric == 'sessions',
+        onTap: () => content.onExpand('sessions'),
+        expand: true,
+      ),
+      sp(11),
+      metric(
+        l('Routers online', 'Ruta mtandaoni'),
+        '${snapshot.routersOnline} / ${snapshot.routersTotal}',
+        Icons.router_outlined,
+        onTap: _canManageSites(snapshot.owner)
+            ? () => context.read<AppController>().requestTab(1)
+            : null,
+      ),
+    ]),
+    gap(11),
+    lane([
+      metric(
+        l('Wi-Fi sales', 'Mauzo ya Wi-Fi'),
+        snapshot.wifiSalesTzs == null ? '—' : _amount(snapshot.wifiSalesTzs!),
+        Icons.bar_chart_rounded,
+        active: expandedMetric == 'sales',
+        onTap: () => content.onExpand('sales'),
+        sales: true,
+        expand: true,
+      ),
+      sp(11),
+      metric(
+        l('Passes issued', 'Vibali vilivyotolewa'),
+        snapshot.passesIssued?.toString() ?? '—',
+        Icons.confirmation_number_outlined,
+        onTap: openVouchers,
+      ),
+    ]),
+  ]);
+  Widget salesPanel({bool expanded = false}) {
+    final sites = snapshot.salesBySite ?? const <SiteSales>[];
+    final peak = sites.fold<int>(
+      0,
+      (a, b) => a > b.amountTzs ? a : b.amountTzs,
+    );
+    return box(
+      col([
+        lane([
+          Expanded(
+            child: fit(
+              txt(
+                expanded
+                    ? l('Confirmed sales', 'Mauzo yaliyothibitishwa')
+                    : l('Sales by site', 'Mauzo kwa eneo'),
+                18,
+                ink,
+                heavy,
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 17),
-        Text(strings.text('dashboard'), style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 2),
-        Text(snapshot.owner.businessName, style: theme.textTheme.bodySmall),
-        const SizedBox(height: 14),
-        if (isExpired) ...[
-          NoticeCard(
-            title: strings.text('managementLocked'),
-            message: strings.text('stillDashboard'),
-            color: context.ownerColors.warning,
-            surface: context.ownerColors.warningSurface,
-            icon: Icons.lock_outline_rounded,
-          ),
-          const SizedBox(height: 13),
-          PrimaryButton(
-            label: strings.text('renewSubscription'),
-            onPressed: () async {
-              final confirmed = await showModalBottomSheet<bool>(
-                context: context,
-                isScrollControlled: true,
-                builder: (_) => const RenewalPaymentSheet(),
-              );
-              if (confirmed == true) {
-                onRenewed();
-              }
-            },
-          ),
-          const SizedBox(height: 14),
+          sp(7),
+          txt('TZS', 13, muted, bold),
+        ]),
+        gap(14),
+        if (sites.isEmpty) txt(_salesStatus(strings, snapshot), 14, muted, reg),
+        for (final (i, s) in sites.indexed) ...[
+          if (i != 0) gap(13),
+          lane([
+            if (expanded) ...[
+              ico(Icons.check_circle_outline_rounded, 18),
+              sp(8),
+            ],
+            Expanded(child: txt(s.name, 14)),
+            sp(8),
+            txt(_amount(s.amountTzs), 14, ink, bold),
+          ]),
+          if (!expanded) ...[
+            gap(6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: peak == 0 ? 0 : (s.amountTzs / peak).clamp(0, 1),
+                minHeight: 7,
+                backgroundColor: v.chartTrack,
+                color: accent,
+              ),
+            ),
+          ],
         ],
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _FilterPill(
-              icon: Icons.place_outlined,
-              label: strings.text('allSites'),
-            ),
-            _FilterPill(
-              icon: Icons.keyboard_arrow_down_rounded,
-              label: strings.text('today'),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.circle, size: 7, color: theme.colorScheme.secondary),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    strings.text('updatedAgo', {
-                      'count': snapshot.updatedMinutesAgo,
-                    }),
-                    style: theme.textTheme.labelSmall,
-                    overflow: TextOverflow.ellipsis,
+        if (expanded) ...[
+          gap(13),
+          line(),
+          gap(12),
+          lane([
+            txt(l('Total', 'Jumla'), 15, ink, bold),
+            sp(10),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: fit(
+                  txt(
+                    snapshot.wifiSalesTzs == null
+                        ? '—'
+                        : _amount(snapshot.wifiSalesTzs!),
+                    16,
+                    accent,
+                    bold,
                   ),
+                ),
+              ),
+            ),
+          ]),
+        ],
+      ]),
+      y: 16,
+    );
+  }
+
+  Widget sessionPanel() => box(
+    col([
+      txt(l('Connected sessions', 'Miunganisho ya sasa'), 18, ink, bold),
+      gap(14),
+      lane([
+        disc(Icons.people_alt_outlined, d: 51, r: 16),
+        sp(14),
+        Expanded(
+          child: col([
+            txt(
+              snapshot.connectedSessions == null
+                  ? '—'
+                  : l(
+                      '${snapshot.connectedSessions} online',
+                      '${snapshot.connectedSessions} mtandaoni',
+                    ),
+              22,
+              ink,
+              heavy,
+            ),
+            gap(3),
+            txt(l('View only', 'Kuangalia tu'), 14, muted),
+          ]),
+        ),
+      ]),
+    ]),
+  );
+  Widget setupPanel() => box(
+    col([
+      txt(
+        l('Get your first site online', 'Anza na eneo lako la kwanza'),
+        23,
+        ink,
+        heavy,
+      ),
+      gap(10),
+      txt(
+        l('Step ${step + 1} of 3', 'Hatua ya ${step + 1} kati ya 3'),
+        14,
+        accent,
+        bold,
+      ),
+      gap(10),
+      lane([
+        for (int i = 0; i < 3; i++) ...[
+          if (i != 0) sp(6),
+          Expanded(
+            child: Container(
+              height: 5,
+              decoration: BoxDecoration(
+                color: i <= step ? accent : mint,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ],
+      ]),
+      gap(14),
+      for (final (i, label)
+          in (sw
+                  ? ['Ongeza eneo', 'Unganisha ruta', 'Chapisha kifurushi']
+                  : [
+                      'Add a location',
+                      'Connect a router',
+                      'Publish a Wi-Fi pass',
+                    ])
+              .indexed) ...[
+        gap(13),
+        lane([
+          disc(
+            [
+              Icons.add_location_alt_outlined,
+              Icons.router_outlined,
+              Icons.confirmation_number_outlined,
+            ][i],
+            d: 44,
+            tint: i == step ? accent : muted,
+            fill: i == step ? mint : t.scaffoldBackgroundColor,
+          ),
+          sp(14),
+          Expanded(
+            child: txt(
+              label,
+              16,
+              i == step ? ink : muted,
+              i == step ? bold : FontWeight.w500,
+            ),
+          ),
+        ]),
+        gap(13),
+        if (i != 2) line(),
+      ],
+      gap(14),
+      primary(
+        step == 1
+            ? l('Choose location', 'Chagua eneo')
+            : step == 2
+            ? l('Create Wi-Fi plan', 'Unda kifurushi')
+            : l('Add first location', 'Ongeza eneo la kwanza'),
+        ic: step == 1 ? Icons.place_outlined : Icons.add_rounded,
+        onPressed: () => content.continueSetup(context, step),
+      ),
+    ]),
+    x: 20,
+    y: 22,
+  );
+  Widget filters() => lane([
+    Expanded(
+      flex: 5,
+      child: fit(
+        lane([
+          ico(Icons.place_outlined, 17),
+          sp(5),
+          txt(
+            snapshot.owner.roles.contains('SALES_AGENT') &&
+                    !snapshot.owner.roles.contains('ACCOUNT_OWNER')
+                ? strings.text('dashboardAssignedSites')
+                : l('All sites', 'Maeneo yote'),
+            13,
+            ink,
+            bold,
+          ),
+          sp(12),
+          Container(height: 15, color: border, width: 1),
+          sp(12),
+          ico(Icons.calendar_today_outlined, 15),
+          sp(6),
+          txt(l('Today', 'Leo'), 13, ink, bold),
+        ]),
+      ),
+    ),
+    sp(8),
+    Expanded(
+      flex: 3,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: fit(
+          lane([
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
+            ),
+            sp(6),
+            txt(
+              l(
+                '${snapshot.updatedMinutesAgo} min ago',
+                'Dakika ${snapshot.updatedMinutesAgo} iliyopita',
+              ),
+              12,
+              muted,
+            ),
+          ]),
+        ),
+      ),
+    ),
+  ]);
+  Widget locked() => box(
+    col([
+      lane([
+        disc(
+          Icons.lock_outline_rounded,
+          d: 40,
+          tint: v.warning,
+          fill: v.warningSurface,
+        ),
+        sp(12),
+        Expanded(
+          child: col([
+            txt(
+              l('Management is locked', 'Usimamizi umefungwa'),
+              17,
+              ink,
+              bold,
+            ),
+            gap(4),
+            txt(
+              snapshot.owner.roles.isNotEmpty &&
+                      !snapshot.owner.roles.contains('ACCOUNT_OWNER')
+                  ? l(
+                      'Ask the owner to renew.',
+                      'Mwombe mmiliki alipie usajili.',
+                    )
+                  : l(
+                      'Renew to manage your sites.',
+                      'Lipa ili usimamie maeneo yako.',
+                    ),
+              14,
+              muted,
+              reg,
+            ),
+          ]),
+        ),
+      ]),
+      if (snapshot.owner.roles.isEmpty ||
+          snapshot.owner.roles.contains('ACCOUNT_OWNER')) ...[
+        gap(16),
+        primary(
+          l('Renew subscription', 'Lipia usajili'),
+          onPressed: renew,
+          arrow: true,
+        ),
+      ],
+    ]),
+    x: 16,
+    y: 16,
+  );
+  Widget home(bool first) {
+    return ColoredBox(
+      color: dark ? const Color(0xff10252c) : deep,
+      child: SafeArea(
+        bottom: false,
+        child: ColoredBox(
+          color: t.scaffoldBackgroundColor,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Stack(
+              children: [
+                panorama(h: 199),
+                pad(
+                  col([
+                    gap(22),
+                    heroRow(),
+                    gap(21),
+                    txt(l('Dashboard', 'Muhtasari'), 31, white, heavy),
+                    gap(2),
+                    fit(txt(snapshot.owner.businessName, 16, foam)),
+                    gap(30),
+                    if (first) ...[
+                      setupPanel(),
+                      gap(22),
+                      pad(
+                        txt(
+                          l(
+                            'Your totals will appear here after setup.',
+                            'Takwimu zitaonekana hapa ukikamilisha hatua hizi.',
+                          ),
+                          14,
+                          muted,
+                          reg,
+                          TextAlign.center,
+                        ),
+                      ),
+                    ] else ...[
+                      if (expired) ...[
+                        locked(),
+                        gap(16),
+                        pad(filters(), 2),
+                        gap(12),
+                      ] else ...[
+                        box(filters(), y: 13, r: 15, x: 13),
+                        gap(12),
+                      ],
+                      metrics(),
+                      if (!expired) ...[
+                        if (_canManageSites(snapshot.owner)) ...[
+                          gap(14),
+                          primary(
+                            l('Create vouchers', 'Tengeneza vocha'),
+                            ic: Icons.confirmation_number_outlined,
+                            onPressed: openVouchers,
+                          ),
+                        ],
+                        gap(15),
+                        if (expandedMetric == 'sessions')
+                          sessionPanel()
+                        else
+                          salesPanel(expanded: expandedMetric == 'sales'),
+                        if (expandedMetric == null &&
+                            snapshot.attentionRouter != null) ...[
+                          gap(12),
+                          _AttentionCard(router: snapshot.attentionRouter!),
+                        ],
+                      ],
+                    ],
+                    gap(18),
+                  ]),
+                  16,
                 ),
               ],
             ),
-          ],
-        ),
-        const SizedBox(height: 13),
-        Row(
-          children: [
-            Expanded(
-              child: _MetricTile(
-                icon: Icons.people_alt_outlined,
-                label: strings.text('connectedSessions'),
-                value: snapshot.connectedSessions?.toString() ?? '—',
-                isExpanded: expandedMetric == 'sessions',
-                onTap: () => onExpand('sessions'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _MetricTile(
-                icon: Icons.wifi_rounded,
-                label: strings.text('routersOnline'),
-                value: '${snapshot.routersOnline} / ${snapshot.routersTotal}',
-                onTap: isExpired
-                    ? () {}
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const SitesPage()),
-                      ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 11),
-        Row(
-          children: [
-            Expanded(
-              child: _MetricTile(
-                icon: Icons.bar_chart_rounded,
-                label: strings.text('wifiSales'),
-                value: amount,
-                isExpanded: expandedMetric == 'sales',
-                onTap: () => onExpand('sales'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _MetricTile(
-                icon: Icons.confirmation_number_outlined,
-                label: strings.text('passesIssued'),
-                value: snapshot.passesIssued?.toString() ?? '—',
-                onTap: isExpired
-                    ? () {}
-                    : () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const VoucherBatchesPage(),
-                        ),
-                      ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 13),
-        if (!isExpired && isSetupComplete)
-          PrimaryButton(
-            label: strings.text('createVouchers'),
-            icon: Icons.confirmation_number_outlined,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const VoucherBatchesPage()),
-            ),
           ),
-        if (!isExpired && isSetupComplete) const SizedBox(height: 14),
-        if (expandedMetric != null) ...[
-          _ExpandedMetricCard(snapshot: snapshot, kind: expandedMetric!),
-          const SizedBox(height: 12),
-        ] else if (!isExpired) ...[
-          if (snapshot.salesBySite case final salesBySite?
-              when salesBySite.isNotEmpty) ...[
-            _SalesBySiteCard(snapshot: snapshot),
-            const SizedBox(height: 11),
-          ],
-          if (snapshot.attentionRouter case final router?)
-            _AttentionCard(router: router),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -472,306 +855,13 @@ class _DashboardStatePage extends StatelessWidget {
   }
 }
 
-class SetupChecklistCard extends StatelessWidget {
-  const SetupChecklistCard({super.key});
-
-  Future<void> _continueSetup(BuildContext context, AppController app) async {
-    final bool? completed;
-    if (app.setupStep == 0) {
-      completed = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(builder: (_) => const AddLocationPage()),
-      );
-    } else if (app.setupStep == 1) {
-      completed = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => const ConnectRouterPage(siteName: 'Mikocheni'),
-        ),
-      );
-    } else {
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => const VoucherBatchesPage()),
-      );
-      completed = true;
-    }
-    if (completed == true) {
-      await app.completeSetupStep();
-      if (app.setupStep == 1) {
-        app.openLocationsAfterSave();
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final app = context.watch<AppController>();
-    final labels = [
-      strings.text('addLocation'),
-      strings.text('connectRouter'),
-      strings.text('publishPass'),
-    ];
-    final descriptions = [
-      strings.text('setupStepOne'),
-      strings.text('setupStepTwo'),
-      strings.text('setupStepThree'),
-    ];
-    final step = app.setupStep;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              strings.text('setupHeading'),
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              strings.text('setupDescription'),
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            for (
-              var index = step;
-              index == step && index < labels.length;
-              index++
-            ) ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: index == step
-                          ? theme.colorScheme.primaryContainer
-                          : theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: Text(
-                      '${index + 1}',
-                      style: theme.textTheme.labelMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            labels[index],
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            descriptions[index],
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 14),
-            PrimaryButton(
-              label: step == 0
-                  ? strings.text('addFirstLocation')
-                  : strings.text('continue'),
-              onPressed: () => _continueSetup(context, app),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 11),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label, style: theme.textTheme.labelMedium),
-          const SizedBox(width: 6),
-          Icon(icon, size: 16),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.onTap,
-    this.isExpanded = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-  final bool isExpanded;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      label: '$label, $value',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(15),
-          onTap: onTap,
-          child: Card(
-            color: isExpanded ? theme.colorScheme.primaryContainer : null,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 10, 11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(icon, color: theme.colorScheme.secondary, size: 19),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          label,
-                          style: theme.textTheme.bodySmall,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    value,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SalesBySiteCard extends StatelessWidget {
-  const _SalesBySiteCard({required this.snapshot});
-
-  final DashboardSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final salesBySite = snapshot.salesBySite ?? const <SiteSales>[];
-    final maxAmount = salesBySite
-        .map((site) => site.amountTzs)
-        .fold<int>(0, (a, b) => a > b ? a : b);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          children: [
-            SectionHeading(
-              title: strings.text('salesBySite'),
-              trailing: Text(
-                strings.text('todayTzs'),
-                style: theme.textTheme.labelSmall,
-              ),
-            ),
-            const SizedBox(height: 12),
-            for (var index = 0; index < salesBySite.length; index++) ...[
-              _SalesBar(
-                site: salesBySite[index],
-                maximum: maxAmount,
-                color: index == 0
-                    ? theme.colorScheme.primary
-                    : context.ownerColors.chartSecondary,
-              ),
-              if (index < salesBySite.length - 1) const SizedBox(height: 9),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SalesBar extends StatelessWidget {
-  const _SalesBar({
-    required this.site,
-    required this.maximum,
-    required this.color,
-  });
-
-  final SiteSales site;
-  final int maximum;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final strings = AppStrings.of(context);
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _localizedSiteName(strings, site.name),
-                style: theme.textTheme.labelLarge,
-              ),
-            ),
-            Text(formatTzs(site.amountTzs), style: theme.textTheme.labelLarge),
-          ],
-        ),
-        const SizedBox(height: 5),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: LinearProgressIndicator(
-            value: maximum == 0 ? 0 : site.amountTzs / maximum,
-            minHeight: 5,
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            color: color,
-          ),
-        ),
-      ],
-    );
-  }
+String _salesStatus(AppStrings strings, DashboardSnapshot snapshot) {
+  if (snapshot.salesRestricted) return strings.text('dashboardSalesRestricted');
+  return strings.text(
+    snapshot.salesBySite == null
+        ? 'dashboardSalesUnavailable'
+        : 'dashboardNoSales',
+  );
 }
 
 class _AttentionCard extends StatelessWidget {
@@ -866,75 +956,7 @@ class _AttentionCard extends StatelessWidget {
   }
 }
 
-class _ExpandedMetricCard extends StatelessWidget {
-  const _ExpandedMetricCard({required this.snapshot, required this.kind});
-
-  final DashboardSnapshot snapshot;
-  final String kind;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final isSessions = kind == 'sessions';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isSessions
-                  ? strings.text('sessionPreview')
-                  : strings.text('salesPreview'),
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 10),
-            if (isSessions) ...[
-              Text(
-                snapshot.connectedSessions == null
-                    ? strings.text('dataUnavailable')
-                    : '${snapshot.connectedSessions} · ${strings.text('onlineCustomers', {'count': snapshot.connectedSessions ?? 0})}',
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 9),
-              Text(
-                strings.text('noSessionManagement'),
-                style: theme.textTheme.bodySmall,
-              ),
-            ] else ...[
-              for (final site in snapshot.salesBySite ?? const <SiteSales>[])
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  leading: const Icon(Icons.check_circle_outline_rounded),
-                  title: Text(_localizedSiteName(strings, site.name)),
-                  subtitle: Text(strings.text('receipt')),
-                  trailing: Text(
-                    formatTzs(site.amountTzs),
-                    style: theme.textTheme.labelLarge,
-                  ),
-                ),
-              if (snapshot.salesBySite == null || snapshot.salesBySite!.isEmpty)
-                Text(
-                  strings.text('dataUnavailable'),
-                  style: theme.textTheme.bodySmall,
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String formatTzs(int amount) =>
-    'TZS ${amount.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',')}';
-
-String _localizedSiteName(AppStrings strings, String name) {
-  return switch (name) {
-    'Mikocheni' => strings.text('siteMikocheni'),
-    'Sinza' => strings.text('siteSinza'),
-    _ => name,
-  };
-}
+String _amount(int amount) => amount.toString().replaceAllMapped(
+  RegExp(r'\B(?=(\d{3})+(?!\d))'),
+  (_) => ',',
+);
