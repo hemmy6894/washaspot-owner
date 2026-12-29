@@ -32,10 +32,14 @@ class _Team extends FixtureOwnerRepository {
         name: state == 'EXPIRED' ? 'Rehema' : 'Amina Juma',
         status: state == 'ACCEPTED' ? 'ACTIVE' : 'INACTIVE',
         invitationStatus: state,
+        invitationId: 'old',
+        invitationExpiresAt: DateTime.utc(2035),
         canManage: editable,
         siteIds: sites ?? ['s'],
         voucherBatchIds: batches ?? ['b'],
-        email: 'amina@example.test',
+        email: state == 'EXPIRED'
+            ? 'rehema@example.test'
+            : 'amina@example.test',
       );
   @override
   Future<List<OwnerAgent>> fetchAgents() async {
@@ -50,8 +54,30 @@ class _Team extends FixtureOwnerRepository {
               'EXPIRED',
               'PENDING_ACCEPTANCE',
             ])
-              row(state),
+              row(state, sites: state == 'EXPIRED' ? ['m'] : ['s']),
           ];
+  }
+
+  @override
+  Future<OwnerAgent> resendAgentInvitation({
+    required String agentId,
+    required String invitationId,
+    required String idempotencyKey,
+  }) async {
+    keys.add(idempotencyKey);
+    await wait?.future;
+    if (fail) throw const OwnerRepositoryException('networkUnavailable');
+    return OwnerAgent(
+      agentId: agentId,
+      name: row(current).name,
+      email: row(current).email,
+      status: 'INACTIVE',
+      siteIds: ['s'],
+      voucherBatchIds: ['b'],
+      invitationStatus: 'PENDING_ACCEPTANCE',
+      invitationId: stale ? invitationId : 'new',
+      invitationExpiresAt: DateTime.utc(2035),
+    );
   }
 
   String current = 'ACCEPTED';
@@ -142,26 +168,104 @@ void main() {
   const detail = AgentDetailPage(agentId: 'a');
   for (final sw in [true, false]) {
     for (final dark in [true, false]) {
-      testWidgets('groups access states on narrow screen sw=$sw dark=$dark', (
-        t,
-      ) async {
-        await _show(t, _Team(), const AgentsPage(), sw: sw, dark: dark);
-        expect(
-          find.text(sw ? 'Mawakala hai' : 'Active agents'),
-          findsOneWidget,
-        );
-        expect(find.text(sw ? 'Mialiko' : 'Invitations'), findsOneWidget);
-        await t.drag(find.byType(ListView), const Offset(0, -230));
-        await t.pumpAndSettle();
-        expect(find.text(sw ? 'Waliosimamishwa' : 'Suspended'), findsWidgets);
-        expect(
-          find.text(sw ? 'Mwaliko umeisha' : 'Invitation expired'),
-          findsOneWidget,
-        );
-        expect(t.takeException(), isNull);
-      });
+      testWidgets(
+        'shows all access filters on narrow screen sw=$sw dark=$dark',
+        (t) async {
+          await _show(t, _Team(), const AgentsPage(), sw: sw, dark: dark);
+          expect(find.text(sw ? 'Hai' : 'Active'), findsWidgets);
+          expect(find.text(sw ? 'Mialiko' : 'Invited'), findsWidgets);
+          expect(find.text(sw ? 'Waliosimamishwa' : 'Suspended'), findsWidgets);
+          await t.drag(find.byType(ListView), const Offset(0, -230));
+          await t.pumpAndSettle();
+          expect(find.text(sw ? 'Umeisha' : 'Expired'), findsOneWidget);
+          expect(t.takeException(), isNull);
+        },
+      );
     }
   }
+  testWidgets(
+    'search and filter by invitation and location with cancel and reset',
+    (t) async {
+      await _show(t, _Team(), const AgentsPage());
+      expect(find.text('4 people'), findsOneWidget);
+      await t.tap(find.text('Invited').first);
+      await t.pumpAndSettle();
+      expect(find.text('2 people'), findsOneWidget);
+      await tap(t, 'All locations');
+      await tap(t, 'Mikocheni');
+      await tap(t, 'Cancel');
+      expect(find.text('2 people'), findsOneWidget);
+      await tap(t, 'All locations');
+      await tap(t, 'Mikocheni');
+      await tap(t, 'Show 1 person');
+      expect(find.text('Rehema'), findsOneWidget);
+      await t.enterText(find.byType(TextField), ' REHEMA@EXAMPLE');
+      await t.pumpAndSettle();
+      expect(find.text('1 person'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Amina');
+      await t.pumpAndSettle();
+      expect(find.text('No matching agents'), findsOneWidget);
+      await tap(t, 'Clear filters');
+      expect(find.text('4 people'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'expired link review, cancellation, duplicate tap and pending acceptance',
+    (t) async {
+      final repo = _Team()..current = 'EXPIRED';
+      await _show(t, repo, detail);
+      await tap(t, 'Send new invitation');
+      expect(find.text('The old link will stop working.'), findsOneWidget);
+      await tap(t, 'Cancel');
+      expect(repo.keys, isEmpty);
+      await tap(t, 'Send new invitation');
+      repo.wait = Completer<void>();
+      await t.tap(find.text('Send invitation'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(repo.keys, hasLength(1));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('New invitation created'), findsNothing);
+      repo.wait!.complete();
+      await t.pumpAndSettle();
+      expect(find.text('New invitation created'), findsOneWidget);
+      expect(find.text('Resend invitation'), findsNothing);
+      expect(find.text('Restore access'), findsNothing);
+      expect(find.text('Edit assignments'), findsNothing);
+    },
+  );
+
+  testWidgets('uncertain resend refreshes before retry and retains its key', (
+    t,
+  ) async {
+    final repo = _Team()
+      ..current = 'PENDING_ACCEPTANCE'
+      ..fail = true;
+    await _show(t, repo, detail);
+    for (final stale in [false, true]) {
+      repo
+        ..fail = !stale
+        ..stale = stale;
+      await tap(t, 'Resend invitation');
+      await tap(t, 'Send invitation');
+      expect(find.text('Invitation not confirmed'), findsOneWidget);
+      expect(find.text('New invitation created'), findsNothing);
+      await tap(t, 'Refresh');
+    }
+    expect(repo.keys, hasLength(2));
+    expect(repo.keys.toSet(), hasLength(1));
+  });
+  testWidgets('read only expired invitation cannot be replaced', (t) async {
+    await _show(
+      t,
+      _Team()
+        ..current = 'EXPIRED'
+        ..editable = false,
+      detail,
+    );
+    expect(find.text('Send new invitation'), findsNothing);
+  });
   testWidgets('loading, offline retry and empty state', (t) async {
     final repo = _Team()
       ..wait = Completer<void>()

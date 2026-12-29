@@ -16,6 +16,8 @@ class _Sales extends FixtureOwnerRepository {
   String state = 'PENDING', format = 'PDF', refund = 'NONE';
   bool unavailable = false, denied = false, zero = false, missing = false;
   final keys = <String>[];
+  String? requestedPeriod, requestedStatus;
+  bool onlyRefunds = false, onlyToday = false;
   OwnerGuestSale get sale => OwnerGuestSale(
     saleId: 'WS-T1',
     siteName: 'Sinza',
@@ -33,6 +35,8 @@ class _Sales extends FixtureOwnerRepository {
     if (denied) throw const OwnerRepositoryException('permissionDenied');
     return OwnerSalesSummary(
       confirmedAmount: zero ? 0 : 500,
+      pendingCount: state == 'PENDING' ? 1 : 0,
+      refundCount: sale.hasRefundActivity ? 1 : 0,
       latest: zero ? [] : [sale],
     );
   }
@@ -40,11 +44,20 @@ class _Sales extends FixtureOwnerRepository {
   @override
   Future<OwnerSalesPage> fetchGuestSalesPage({
     String? status,
+    bool refunds = false,
+    bool today = false,
     required int page,
   }) async {
     if (unavailable) throw const OwnerRepositoryException('networkUnavailable');
+    requestedStatus = status;
+    onlyRefunds = refunds;
+    onlyToday = today;
     return OwnerSalesPage(
-      sales: status == null || status == state ? [sale] : [],
+      sales:
+          (status == null || status == state) &&
+              (!refunds || sale.hasRefundActivity)
+          ? [sale]
+          : [],
       hasMore: false,
     );
   }
@@ -59,6 +72,7 @@ class _Sales extends FixtureOwnerRepository {
   );
   @override
   Future<OwnerReportExport> createGuestSalesExport({
+    String period = 'this_month',
     String? from,
     String? to,
     required String format,
@@ -67,6 +81,7 @@ class _Sales extends FixtureOwnerRepository {
   }) async {
     keys.add(idempotencyKey);
     this.format = format;
+    requestedPeriod = period;
     if (unavailable) throw const OwnerRepositoryException('networkUnavailable');
     return result;
   }
@@ -112,6 +127,42 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets(
+    'today refund shortcut maintains date and switches to unverified',
+    (t) async {
+      final repo = _Sales()
+        ..state = 'CONFIRMED'
+        ..refund = 'REQUESTED';
+      await _open(t, const SalesPage(), repo);
+      await tap(t, 'Refunds');
+      expect(repo.onlyToday, isTrue);
+      expect(repo.onlyRefunds, isTrue);
+      expect(find.text('TZS 500'), findsOneWidget);
+      await tap(t, 'Unverified');
+      expect(repo.requestedStatus, 'RECONCILIATION_REQUIRED');
+      expect(repo.onlyRefunds, isFalse);
+      expect(repo.onlyToday, isTrue);
+      expect(find.text('TZS 500'), findsNothing);
+    },
+  );
+
+  testWidgets('change report period after a failed request uses a new key', (
+    t,
+  ) async {
+    final repo = _Sales()..unavailable = true;
+    await _open(t, const ReportsPage(), repo);
+    await tap(t, 'Create report');
+    expect(repo.requestedPeriod, 'this_month');
+    await tap(t, 'Review report');
+    await tap(t, 'This month');
+    await t.tap(find.text('Last 7 days').last);
+    await t.pumpAndSettle();
+    repo.unavailable = false;
+    await tap(t, 'Create report');
+    expect(repo.requestedPeriod, 'last_7_days');
+    expect(repo.keys.toSet(), hasLength(2));
+    expect(find.text('Preparing report'), findsOneWidget);
+  });
   for (final entry in [
     ('NONE', 'No confirmed refund'),
     ('PENDING', 'Awaiting confirmation'),

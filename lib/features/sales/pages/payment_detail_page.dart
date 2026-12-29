@@ -123,9 +123,8 @@ class _PaymentDetailState extends State<PaymentDetailPage> {
             ),
           ]),
           u.gap(15),
-          if (type == 0)
-            refund(u, data.refundStatus)
-          else
+          if (type == 0 || data.hasRefundActivity) refund(u, data.refundStatus),
+          if (type != 0)
             u.note(
               Icons.info_outline_rounded,
               u.l(

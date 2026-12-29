@@ -1729,6 +1729,30 @@ void main() {
     },
   );
 
+  test('sales filters are scoped and inconsistent responses fail closed', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    final repo = ApiOwnerRepository(OwnerApiClient(
+      baseUrl: 'https://api.test',
+      client: MockClient((request) async {
+        final row = {'sale_id': 'other', 'status': 'CONFIRMED', 'amount': 500, 'currency': 'TZS'};
+        if (request.url.path.endsWith('/sales')) {
+          expect(request.url.queryParameters['period'], 'today');
+          expect(request.url.queryParameters['refunds'], '1');
+          return http.Response(jsonEncode({
+            'data': [row], 'meta': {'current_page': 1, 'last_page': 1},
+          }), 200);
+        }
+        return http.Response(jsonEncode(row), 200);
+      }),
+    ));
+    await expectLater(repo.fetchGuestSale('expected'), throwsA(isA<OwnerRepositoryException>()));
+    await expectLater(repo.fetchGuestSalesPage(page: 1, today: true, refunds: true),
+        throwsA(isA<OwnerRepositoryException>()));
+  });
+
   test('guest sales list and detail use API saved statuses', () async {
     await const FlutterSecureStorage().write(
       key: 'washaspot_owner_access_token',
@@ -1944,6 +1968,40 @@ void main() {
     },
   );
 
+  test('resend validates the agent, pending status, expiry and replacement ID', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token', value: 'owner-token-test-only',
+    );
+    final response = <String,Object?>{
+      'agent_id': 'a1', 'status':'INACTIVE', 'name':'Amina',
+      'invitation_status':'PENDING_ACCEPTANCE', 'site_ids':['s1'],
+      'voucher_batch_ids':[], 'invitation_id':'fresh',
+      'invitation_expires_at':'2035-01-01T00:00:00Z',
+    };
+    final repo = ApiOwnerRepository(OwnerApiClient(
+      baseUrl:'https://api.test', client:MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/owner/agents/a1/invitations');
+        expect(request.headers['idempotency-key'], 'agent-resend-01');
+        expect(jsonDecode(request.body), {'invitation_id':'old'});
+        return http.Response(jsonEncode(response), 202);
+      }),
+    ));
+    Future<OwnerAgent> send() => repo.resendAgentInvitation(
+      agentId:'a1', invitationId:'old', idempotencyKey:'agent-resend-01',
+    );
+    expect((await send()).invitationId, 'fresh');
+    for (final entry in {
+      'agent_id':'other', 'status':'ACTIVE', 'invitation_status':'ACCEPTED',
+      'invitation_id':'old', 'invitation_expires_at':'2000-01-01T00:00:00Z',
+    }.entries) {
+      final old = response[entry.key];
+      response[entry.key] = entry.value;
+      await expectLater(send(),throwsA(isA<OwnerRepositoryException>()));
+      response[entry.key] = old;
+    }
+  });
+
   test('agents and assignment options load all pages and reject mismatched detail', () async {
     await const FlutterSecureStorage().write(
       key: 'washaspot_owner_access_token',
@@ -2049,6 +2107,137 @@ void main() {
       'voucher_batch_ids': ['batch-001'],
       'status': 'INACTIVE',
     });
+  });
+
+  test('Integration activity requests only the selected service on every page', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/owner/audit-events');
+      final query = request.url.queryParameters;
+      expect(query['record_type'], 'guest_gateway');
+      expect(query['record_id'], 'g1');
+      final page = int.parse(query['page']!);
+      return http.Response(jsonEncode({
+        'data': [
+          {'record_type': 'guest_gateway', 'record_id': 'g1', 'event_id': 'e$page'},
+          {'record_type': 'guest_gateway', 'record_id': 'g2'},
+          {'record_type': 'other', 'record_id': 'g1'},
+        ],
+        'meta': {'current_page': page, 'last_page': 2},
+      }), 200);
+    });
+    final repo = ApiOwnerRepository(
+      OwnerApiClient(baseUrl: 'https://api.test', client: client),
+    );
+    final activity = await repo.fetchIntegrationActivity(
+      recordType: 'guest_gateway',
+      recordId: 'g1',
+    );
+    expect(activity.map((e) => e['event_id']), ['e1', 'e2']);
+  });
+
+  test('Settings preserves the reviewed access and business date filters across pages', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    var wrongPage = false;
+    final client = MockClient((request) async {
+      final path = request.url.path;
+      if (path == '/api/v1/owner/me') {
+        return http.Response(jsonEncode({
+          'business_name': 'NJ Internet',
+          'email': 'owner@example.test',
+          'country_code': 'TZ',
+          'timezone': 'Africa/Dar_es_Salaam',
+        }), 200);
+      }
+      if (path == '/api/v1/owner/members/m1') {
+        expect(request.method, 'PATCH');
+        expect(jsonDecode(request.body), {
+          'roles': ['NETWORK_OPERATOR'],
+          'expected_roles': ['SALES_AGENT'],
+          'expected_status': 'INVITED',
+        });
+        return http.Response(jsonEncode({
+          'member_id': 'm1',
+          'roles': ['NETWORK_OPERATOR'],
+          'status': 'INVITED',
+        }), 200);
+      }
+      expect(path, '/api/v1/owner/audit-events');
+      expect(request.url.queryParameters['period'], 'last_7_days');
+      final page = int.parse(request.url.queryParameters['page']!);
+      return http.Response(jsonEncode({
+        'data': [{'event_id': 'e$page'}],
+        'meta': {'current_page': wrongPage ? 9 : page, 'last_page': 2},
+      }), 200);
+    });
+    final repo = ApiOwnerRepository(
+      OwnerApiClient(baseUrl: 'https://api.test', client: client),
+    );
+    final profile = await repo.restoreSession();
+    expect(profile?.timezone, 'Africa/Dar_es_Salaam');
+    expect(profile?.countryCode, 'TZ');
+    final pending = await repo.updateMember(
+      memberId: 'm1',
+      roles: ['NETWORK_OPERATOR'],
+      expectedRoles: ['SALES_AGENT'],
+      expectedStatus: 'INVITED',
+    );
+    expect(pending['status'], 'INVITED');
+    final events = await repo.fetchAuditEvents(period: 'last_7_days');
+    expect(events.map((event) => event['event_id']), ['e1', 'e2']);
+    wrongPage = true;
+    await expectLater(
+      repo.fetchAuditEvents(period: 'last_7_days'),
+      throwsA(isA<OwnerRepositoryException>()),
+    );
+  });
+
+  test('Message drafts send a creation key and both edit preconditions', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    const draft = {'name': 'Receipt', 'channel': 'SMS', 'body': 'Hi'};
+    const path = '/api/v1/owner/message-templates';
+    final client = MockClient((request) async {
+      if (request.method == 'POST') {
+        expect(request.url.path, path);
+        expect(request.headers['idempotency-key'], 'create-msg-001');
+        expect(jsonDecode(request.body), draft);
+        return http.Response('{"template_id":"t1","draft_version_id":"d1"}', 201);
+      }
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '$path/t1');
+      expect(jsonDecode(request.body), {
+        'body': 'New',
+        'expected_draft_version_id': 'd1',
+        'expected_published_version_number': null,
+      });
+      return http.Response('{"error":{"code":"TEMPLATE_DRAFT_CONFLICT","message":"Changed"}}', 409);
+    });
+    final repo = ApiOwnerRepository(
+      OwnerApiClient(baseUrl: 'https://api.test', client: client),
+    );
+    final saved = await repo.createTemplate(
+      idempotencyKey: 'create-msg-001',
+      body: draft,
+    );
+    await expectLater(repo.updateTemplate(
+      templateId: saved['template_id'] as String,
+      body: {
+        'body': 'New',
+        'expected_draft_version_id': saved['draft_version_id'],
+        'expected_published_version_number': null,
+      },
+    ), throwsA(isA<OwnerRepositoryException>().having(
+      (e) => e.apiCode, 'code', 'TEMPLATE_DRAFT_CONFLICT',
+    )));
   });
 
   test(

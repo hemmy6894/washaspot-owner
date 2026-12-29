@@ -41,14 +41,14 @@ class _Integrations extends State<IntegrationsPage> {
               for (final service in list)
                 u.item(
                   Icons.account_balance_wallet_outlined,
-                  service['name'] as String,
+                  service['name']?.toString() ?? u.unavailable,
                   service['name'] == 'PalmPesa'
-                      ? u.customer
+                      ? u.l('Mobile money', 'Pesa kwa simu')
                       : u.l('Service access', 'Ruhusa za huduma'),
                   status: u.status(
-                    (service['guest_status'] ?? service['status']) as String?,
+                    (service['guest_status'] ?? service['status'])?.toString(),
                   ),
-                  level: service['status'] == 'ACTIVE' ? 0 : 1,
+                  level: integrationReady(service) ? 0 : 1,
                   onTap: () =>
                       show(u, IntegrationScopesPage(integration: service)),
                 ),
@@ -62,10 +62,12 @@ class _Integrations extends State<IntegrationsPage> {
             ),
           ),
         ],
+        trailing: u.refreshButton(refresh),
         actions: [
-          if (!list.any((s) => s['name'] == 'PalmPesa'))
-            u.secondary(
+          if (u.showNetworkTools)
+            u.primary(
               u.customer,
+              ic: Icons.payments_outlined,
               onPressed: () => show(u, const CustomerPaymentsPage()),
             ),
         ],

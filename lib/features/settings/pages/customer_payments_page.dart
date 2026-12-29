@@ -40,10 +40,11 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
       final result = await _repository?.customerPayments(vouchers: vouchers);
       if (!mounted) return;
       setState(() {
-        _settings = result;
         if (result == null ||
             (vouchers != null && vouchers != result.vouchers)) {
           _error = 'RELOAD';
+        } else {
+          _settings = result;
         }
       });
     } on OwnerRepositoryException catch (e) {
@@ -100,10 +101,6 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
         'PalmPesa rejected these credentials. Replace them to continue.',
         'PalmPesa imekataa taarifa hizi. Weka mpya ili uendelee.',
       ),
-      'PENDING_APPROVAL' when state!.vouchers => l(
-        'Guests can still use vouchers.',
-        'Wateja bado wanaweza kutumia vocha.',
-      ),
       'PENDING_APPROVAL' => l(
         'Waiting for WashaSpot approval. Guests can’t pay online yet.',
         'Inasubiri idhini ya WashaSpot. Wageni bado hawawezi kulipa mtandaoni.',
@@ -140,7 +137,7 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
             ui.secondary(ui.retry, onPressed: () => _refresh()),
           ]),
         ),
-      if (state != null) ...[
+      if (state != null && _error == null) ...[
         ui.box(
           ui.col([
             ui.lane([
@@ -164,7 +161,9 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
                 status,
                 warn: true,
               )
-            else if (!ready || !state.paymentConfirmed)
+            else if (ready && state.paymentConfirmed)
+              ui.note(Icons.check_circle_outline_rounded, status)
+            else
               ui.note(
                 Icons.info_outline_rounded,
                 status,
@@ -178,8 +177,7 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
                   contentPadding: EdgeInsets.zero,
                   title: ui.txt(
                     state.status == 'UNAVAILABLE' ||
-                            (state.status == 'PENDING_APPROVAL' &&
-                                !state.vouchers)
+                            state.status == 'PENDING_APPROVAL'
                         ? l('Allow online payments', 'Ruhusu malipo mtandaoni')
                         : l('Online payments', 'Malipo mtandaoni'),
                     16,
@@ -233,7 +231,7 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
             child: SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: ui.txt(l('Vouchers', 'Vocha'), 16, ui.ink, bold),
-              subtitle: !state.canIssue && !state.vouchers
+              subtitle: !state.canIssue
                   ? ui.txt(
                       l(
                         'Verify guest Wi-Fi first.',
@@ -242,7 +240,14 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
                       13,
                       ui.muted,
                     )
-                  : null,
+                  : ui.txt(
+                      l(
+                        'Issue new vouchers at verified locations.',
+                        'Toa vocha mpya katika maeneo yaliyohakikiwa.',
+                      ),
+                      13,
+                      ui.muted,
+                    ),
               value: state.vouchers,
               onChanged: manage && (state.vouchers || state.canIssue)
                   ? (v) => _refresh(vouchers: v)

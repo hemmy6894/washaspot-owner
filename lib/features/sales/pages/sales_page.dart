@@ -110,6 +110,48 @@ class _SalesPageState extends State<SalesPage> {
               ]),
               y: 16,
             ),
+            if (data.pendingCount != null && data.refundCount != null) ...[
+              u.gap(12),
+              u.lane([
+                for (final (label, count, filter, icon) in [
+                  (
+                    u.label('PENDING'),
+                    data.pendingCount!,
+                    PaymentFilter.pending,
+                    Icons.schedule,
+                  ),
+                  (
+                    u.l('Refunds', 'Marejesho'),
+                    data.refundCount!,
+                    PaymentFilter.refunds,
+                    Icons.replay_rounded,
+                  ),
+                ]) ...[
+                  if (filter == PaymentFilter.refunds) u.sp(10),
+                  Expanded(
+                    child: u.tap(
+                      u.box(
+                        u.lane([
+                          u.ico(icon, 18),
+                          u.sp(6),
+                          Expanded(child: u.fit(u.txt(label, 14, u.ink, bold))),
+                          u.sp(5),
+                          u.txt('$count', 16, u.accent, heavy),
+                          u.ico(Icons.chevron_right_rounded, 16, u.muted),
+                        ]),
+                        x: 11,
+                        y: 15,
+                        r: 16,
+                        shadow: false,
+                      ),
+                      () => open(
+                        GuestPaymentActivityPage(initial: filter, today: true),
+                      ),
+                    ),
+                  ),
+                ],
+              ]),
+            ],
             u.gap(21),
             u.tap(
               u.h(

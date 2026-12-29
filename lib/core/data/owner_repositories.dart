@@ -10,6 +10,8 @@ class OwnerProfile {
     required this.initials,
     this.ownerId,
     this.membershipId,
+    this.countryCode,
+    this.timezone,
     this.roles = const [],
   });
 
@@ -18,6 +20,8 @@ class OwnerProfile {
   final String initials;
   final String? ownerId;
   final String? membershipId;
+  final String? countryCode;
+  final String? timezone;
   final List<String> roles;
 }
 
@@ -653,17 +657,23 @@ class OwnerGuestSale {
   final String? siteId;
   final DateTime? createdAt;
   final String? refundStatus;
+  bool get hasRefundActivity => const {
+    'REQUESTED', 'PROCESSING', 'PENDING', 'RECONCILIATION_REQUIRED',
+    'CONFIRMED', 'FAILED', 'REJECTED',
+  }.contains(refundStatus);
   final String? siteName;
   final DateTime? localTime;
   final String? businessDate;
 }
 
 class OwnerSalesSummary {
-  const OwnerSalesSummary({required this.confirmedAmount, this.settledAmount, this.latest = const []});
+  const OwnerSalesSummary({required this.confirmedAmount, this.settledAmount, this.pendingCount, this.refundCount, this.latest = const []});
   final List<OwnerGuestSale> latest;
 
   final int confirmedAmount;
   final int? settledAmount;
+  final int? pendingCount;
+  final int? refundCount;
 }
 
 class OwnerSalesPage {
@@ -677,6 +687,8 @@ abstract interface class SalesRepository {
   Future<List<OwnerGuestSale>> fetchGuestSales({String? status});
   Future<OwnerSalesPage> fetchGuestSalesPage({
     String? status,
+    bool refunds = false,
+    bool today = false,
     required int page,
   });
   Future<OwnerGuestSale> fetchGuestSale(String saleId);
@@ -701,6 +713,7 @@ class OwnerReportExport {
 
 abstract interface class ReportRepository {
   Future<OwnerReportExport> createGuestSalesExport({
+    String period = 'this_month',
     String? from,
     String? to,
     required String format,
@@ -747,6 +760,8 @@ class OwnerAgent {
     required this.siteIds,
     this.email,
     this.invitationStatus,
+    this.invitationId,
+    this.invitationExpiresAt,
     this.canManage = true,
     this.voucherBatchIds = const [],
   });
@@ -755,6 +770,8 @@ class OwnerAgent {
   final String status;
   final String? email;
   final String? invitationStatus;
+  final String? invitationId;
+  final DateTime? invitationExpiresAt;
   final bool canManage;
   bool get invited => invitationStatus == 'PENDING_ACCEPTANCE' || invitationStatus == 'EXPIRED';
   bool get active => !invited && status == 'ACTIVE';
@@ -771,6 +788,11 @@ abstract interface class AgentRepository {
     required String email,
     required List<String> siteIds,
     required List<String> voucherBatchIds,
+    required String idempotencyKey,
+  });
+  Future<OwnerAgent> resendAgentInvitation({
+    required String agentId,
+    required String invitationId,
     required String idempotencyKey,
   });
   Future<OwnerAgent> updateAgentAssignments({
@@ -791,6 +813,8 @@ abstract interface class OwnerSettingsRepository {
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
+    List<String>? expectedRoles,
+    String? expectedStatus,
     String? status,
   });
   Future<Map<String, Object?>> inviteMember({
@@ -798,8 +822,12 @@ abstract interface class OwnerSettingsRepository {
     required String email,
     required List<String> roles,
   });
-  Future<List<Map<String, Object?>>> fetchAuditEvents();
+  Future<List<Map<String, Object?>>> fetchAuditEvents({String? period});
   Future<List<Map<String, Object?>>> fetchTemplates();
+  Future<Map<String, Object?>> createTemplate({
+    required String idempotencyKey,
+    required Map<String, Object?> body,
+  });
   Future<Map<String, Object?>> updateTemplate({
     required String templateId,
     required Map<String, Object?> body,
@@ -814,6 +842,10 @@ abstract interface class OwnerSettingsRepository {
     required String idempotencyKey,
   });
   Future<List<Map<String, Object?>>> fetchTemplateVersions(String templateId);
+  Future<List<Map<String, Object?>>> fetchIntegrationActivity({
+    required String recordType,
+    required String recordId,
+  });
   Future<List<Map<String, Object?>>> fetchIntegrations();
   Future<Map<String, Object?>> fetchIntegrationStatus();
   Future<Uint8List> fetchBrandingLogo(String siteId, String assetId);
@@ -1200,8 +1232,10 @@ class FixtureOwnerRepository
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
+    List<String>? expectedRoles,
+    String? expectedStatus,
     String? status,
-  }) async => {'member_id': memberId, 'roles': roles, 'status': status ?? 'ACTIVE'};
+  }) async => {'member_id': memberId, 'roles': roles, 'status': status ?? expectedStatus ?? 'ACTIVE'};
   @override
   Future<Map<String, Object?>> inviteMember({
     required String idempotencyKey,
@@ -1214,7 +1248,7 @@ class FixtureOwnerRepository
     'status': 'INVITED',
   };
   @override
-  Future<List<Map<String, Object?>>> fetchAuditEvents() async => const [
+  Future<List<Map<String, Object?>>> fetchAuditEvents({String? period}) async => const [
     {
       'event_id': 'fixture-audit-001',
       'actor_id': 'fixture-member-001',
@@ -1239,6 +1273,16 @@ class FixtureOwnerRepository
       'published_version_number': 2,
     },
   ];
+  @override
+  Future<Map<String, Object?>> createTemplate({
+    required String idempotencyKey,
+    required Map<String, Object?> body,
+  }) async => {
+    ...body,
+    'template_id': 'fixture-template-new',
+    'draft_version_id': 'fixture-template-version-003',
+    'allowed_variables': <String>[],
+  };
   @override
   Future<Map<String, Object?>> updateTemplate({
     required String templateId,
@@ -1268,6 +1312,9 @@ class FixtureOwnerRepository
     'template_id': templateId,
     'draft_version_id': null,
     'published_version_number': 3,
+    'version_number': 3,
+    'version_id': draftVersionId,
+    'status': 'PUBLISHED',
   };
   @override
   Future<List<Map<String, Object?>>> fetchTemplateVersions(
@@ -1277,9 +1324,15 @@ class FixtureOwnerRepository
       'version_id': 'fixture-template-version-003',
       'version_number': 3,
       'status': 'PUBLISHED',
+      'body': 'Thanks for choosing {{business_name}}. Your pass lasts {{pass_duration}}.',
       'created_at': '2026-12-20T10:00:00Z',
     },
   ];
+  @override
+  Future<List<Map<String, Object?>>> fetchIntegrationActivity({
+    required String recordType,
+    required String recordId,
+  }) async => const [];
   @override
   Future<List<Map<String, Object?>>> fetchIntegrations() async => const [
     {
@@ -1298,6 +1351,7 @@ class FixtureOwnerRepository
   @override
   Future<Map<String, Object?>> fetchBranding(String siteId) async => {
     'site_id': siteId,
+    'display_name': 'Mikocheni Wi-Fi',
     'welcome_text_en': 'Mikocheni Wi-Fi',
     'welcome_text_sw': 'Karibu kwenye Wi-Fi ya wageni',
     'primary_color': '#00675E',
@@ -1345,7 +1399,8 @@ class FixtureOwnerRepository
   }) async => {
     'site_id': siteId,
     'preview_only': true,
-    'branding': {...await fetchBranding(siteId), 'draft_version': 3},
+    'locale': locale,
+    'branding': await fetchBranding(siteId),
     'packages': const [],
   };
 
@@ -1378,6 +1433,15 @@ class FixtureOwnerRepository
     siteIds: siteIds,
     voucherBatchIds: voucherBatchIds,
   );
+
+  @override
+  Future<OwnerAgent> resendAgentInvitation({
+    required String agentId,
+    required String invitationId,
+    required String idempotencyKey,
+  }) async {
+    throw const OwnerRepositoryException('invalidApiResponse');
+  }
 
   @override
   Future<OwnerAgent> updateAgentAssignments({
@@ -1417,9 +1481,15 @@ class FixtureOwnerRepository
   @override
   Future<OwnerSalesPage> fetchGuestSalesPage({
     String? status,
+    bool refunds = false,
+    bool today = false,
     required int page,
   }) async => OwnerSalesPage(
-    sales: page == 1 ? await fetchGuestSales(status: status) : const [],
+    sales: page == 1
+        ? (await fetchGuestSales(status: status))
+            .where((sale) => !refunds || sale.hasRefundActivity)
+            .toList()
+        : const [],
     hasMore: false,
   );
 
@@ -1436,6 +1506,7 @@ class FixtureOwnerRepository
 
   @override
   Future<OwnerReportExport> createGuestSalesExport({
+    String period = 'this_month',
     String? from,
     String? to,
     required String format,
@@ -2423,17 +2494,33 @@ class ApiOwnerRepository
         status: value['status']?.toString() ?? 'INACTIVE',
       );
 
-  Future<List<Map<String, Object?>>> _collection(String path) async {
+  Future<List<Map<String, Object?>>> _collection(
+    String path, {
+    String? period,
+    String? recordType,
+    String? recordId,
+  }) async {
     final records = <Map<String, Object?>>[];
     for (var page = 1; ; page++) {
       final result = await _api.get(
         path,
-        query: {'page': '$page', 'per_page': '100'},
+        query: {
+          'page': '$page',
+          'per_page': '100',
+          'period': ?period,
+          'record_type': ?recordType,
+          'record_id': ?recordId,
+        },
       );
-      final data = result['data'] as List<Object?>? ?? const [];
-      records.addAll(data.whereType<Map<String, Object?>>());
+      final data = result['data'];
       final meta = result['meta'];
       final lastPage = meta is Map ? _optionalCount(meta['last_page']) : null;
+      if (data is! List || data.any((row) => row is! Map<String, Object?>) ||
+          (meta != null && (meta is! Map || _optionalCount(meta['current_page']) != page ||
+              lastPage == null || lastPage < page))) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      records.addAll(data.cast<Map<String, Object?>>());
       if (lastPage != null ? page >= lastPage : data.length < 100) break;
     }
     return records;
@@ -2461,12 +2548,19 @@ class ApiOwnerRepository
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
+    List<String>? expectedRoles,
+    String? expectedStatus,
     String? status,
   }) async {
     try {
       return await _api.patch(
         '$_prefix/members/$memberId',
-        body: {'roles': roles, 'status': ?status},
+        body: {
+          'roles': roles,
+          'status': ?status,
+          'expected_roles': ?expectedRoles,
+          'expected_status': ?expectedStatus,
+        },
       );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
@@ -2491,9 +2585,9 @@ class ApiOwnerRepository
   }
 
   @override
-  Future<List<Map<String, Object?>>> fetchAuditEvents() async {
+  Future<List<Map<String, Object?>>> fetchAuditEvents({String? period}) async {
     try {
-      return await _collection('$_prefix/audit-events');
+      return await _collection('$_prefix/audit-events', period: period);
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2503,6 +2597,22 @@ class ApiOwnerRepository
   Future<List<Map<String, Object?>>> fetchTemplates() async {
     try {
       return await _collection('$_prefix/message-templates');
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>> createTemplate({
+    required String idempotencyKey,
+    required Map<String, Object?> body,
+  }) async {
+    try {
+      return await _api.post(
+        '$_prefix/message-templates',
+        headers: {'Idempotency-Key': idempotencyKey},
+        body: body,
+      );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2563,6 +2673,24 @@ class ApiOwnerRepository
       return await _collection(
         '$_prefix/message-templates/$templateId/versions',
       );
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> fetchIntegrationActivity({
+    required String recordType,
+    required String recordId,
+  }) async {
+    try {
+      final rows = await _collection(
+        '$_prefix/audit-events',
+        recordType: recordType,
+        recordId: recordId,
+      );
+      return rows.where((row) => row['record_type'] == recordType &&
+          row['record_id'] == recordId).toList();
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2678,21 +2806,33 @@ class ApiOwnerRepository
   @override
   Future<OwnerSalesPage> fetchGuestSalesPage({
     String? status,
+    bool refunds = false,
+    bool today = false,
     required int page,
   }) async {
     try {
       final result = await _api.get(
         '$_prefix/sales',
-        query: {'page': '$page', 'per_page': '100', 'status': ?status},
+        query: {
+          'page': '$page', 'per_page': '100', 'status': ?status,
+          if (today) 'period': 'today',
+          if (refunds) 'refunds': '1',
+        },
       );
-      final data = result['data'] as List<Object?>? ?? const [];
-      final meta = result['meta'] as Map<String, Object?>? ?? const {};
-      final lastPage = (meta['last_page'] as num?)?.toInt() ?? page;
+      final data = result['data'];
+      final meta = result['meta'];
+      if (data is! List || meta is! Map || meta['current_page'] != page ||
+          meta['last_page'] is! int || (meta['last_page'] as int) < page) {
+        throw const OwnerRepositoryException('salesLoadFailed');
+      }
+      final lastPage = meta['last_page'] as int;
+      final rows = data.map(_saleFromJson).toList();
+      if (rows.any((sale) => (refunds && !sale.hasRefundActivity) ||
+          (status != null && status != sale.status))) {
+        throw const OwnerRepositoryException('salesLoadFailed');
+      }
       return OwnerSalesPage(
-        sales: data
-            .whereType<Map<String, Object?>>()
-            .map(_saleFromJson)
-            .toList(),
+        sales: rows,
         hasMore: page < lastPage,
       );
     } on OwnerApiException catch (error) {
@@ -2703,7 +2843,11 @@ class ApiOwnerRepository
   @override
   Future<OwnerGuestSale> fetchGuestSale(String saleId) async {
     try {
-      return _saleFromJson(await _api.get('$_prefix/sales/$saleId'));
+      final sale = _saleFromJson(await _api.get('$_prefix/sales/$saleId'));
+      if (sale.saleId != saleId) {
+        throw const OwnerRepositoryException('salesLoadFailed');
+      }
+      return sale;
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2720,12 +2864,15 @@ class ApiOwnerRepository
       }
       return OwnerSalesSummary(confirmedAmount:totals['confirmed_amount'] as int,
         settledAmount: totals['settled_amount'] as int?,
-        latest:rows.cast<Map<String,Object?>>().map(_saleFromJson).toList());
+        pendingCount: _optionalCount(totals['pending_count']),
+        refundCount: _optionalCount(totals['refund_count']),
+        latest: rows.map(_saleFromJson).toList());
     } on OwnerApiException catch(error){throw _mapError(error);}
   }
 
   @override
   Future<OwnerReportExport> createGuestSalesExport({
+    String period = 'this_month',
     String? from,
     String? to,
     required String format,
@@ -2740,7 +2887,7 @@ class ApiOwnerRepository
           body: {
             'report_type': 'GUEST_SALES',
             'site_id': siteId,
-            if(from==null && to==null)'period':'this_month' else ...{'from': from, 'to': to},
+            if(from==null && to==null)'period':period else ...{'from': from, 'to': to},
             'format': format,
           },
         ),
@@ -2753,9 +2900,13 @@ class ApiOwnerRepository
   @override
   Future<OwnerReportExport> fetchReportExport(String exportId) async {
     try {
-      return _reportExport(
+      final result = _reportExport(
         await _api.get('$_prefix/reports/exports/$exportId'),
       );
+      if (result.exportId != exportId) {
+        throw const OwnerRepositoryException('reportRequestFailed');
+      }
+      return result;
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2781,7 +2932,7 @@ class ApiOwnerRepository
       OwnerReportExport(
         exportId: value['export_id']?.toString() ?? '',
         status: value['status']?.toString() ?? 'FAILED',
-        format: value['format']?.toString() ?? 'CSV',
+        format: value['format']?.toString() ?? '',
         downloadPath: value['download_path']?.toString(),
         errorCode: value['error_code']?.toString(),
       );
@@ -2889,6 +3040,35 @@ class ApiOwnerRepository
   }
 
   @override
+  Future<OwnerAgent> resendAgentInvitation({
+    required String agentId,
+    required String invitationId,
+    required String idempotencyKey,
+  }) async {
+    try {
+      final result = _agent(
+        await _api.post(
+          '$_prefix/agents/$agentId/invitations',
+          headers: {'Idempotency-Key': idempotencyKey},
+          body: {'invitation_id': invitationId},
+        ),
+        expected: agentId,
+      );
+      if (result.status != 'INACTIVE' ||
+          result.invitationStatus != 'PENDING_ACCEPTANCE' ||
+          result.invitationId == null ||
+          result.invitationId == invitationId ||
+          result.invitationExpiresAt == null ||
+          !result.invitationExpiresAt!.isAfter(DateTime.now())) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      return result;
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
   Future<OwnerAgent> updateAgentAssignments({
     required String agentId,
     required List<String> siteIds,
@@ -2937,6 +3117,12 @@ class ApiOwnerRepository
       canManage: value['can_manage'] == true,
       email: value['email']?.toString(),
       invitationStatus: value['invitation_status']?.toString(),
+      invitationId: value['invitation_id'] == null
+          ? null
+          : _agentString(value['invitation_id']),
+      invitationExpiresAt: DateTime.tryParse(
+        value['invitation_expires_at']?.toString() ?? '',
+      ),
       siteIds: sites.map(_agentString).toList(),
       voucherBatchIds: batches.map(_agentString).toList(),
     );
@@ -2948,23 +3134,31 @@ class ApiOwnerRepository
     return DateTime.tryParse('${value.substring(0,19)}Z');
   }
 
-  OwnerGuestSale _saleFromJson(Map<String, Object?> sale) => OwnerGuestSale(
-    saleId: sale['sale_id']?.toString() ?? '',
-    siteId: sale['site_id']?.toString(),
-    status: sale['status']?.toString() ?? 'UNKNOWN',
-    amount: (sale['amount'] as num?)?.toInt() ?? 0,
-    currency: sale['currency']?.toString() ?? 'TZS',
-    paymentMethod: sale['payment_method']?.toString() ?? 'UNKNOWN',
-    provider: sale['provider']?.toString(),
-    planId: sale['plan_id']?.toString(),
-    packageName: sale['package_name']?.toString(),
-    durationSeconds: (sale['duration_seconds'] as num?)?.toInt(),
-    createdAt: DateTime.tryParse((sale['confirmed_at']??sale['created_at'])?.toString() ?? ''),
-    siteName:sale['site_name'] as String?,
-    localTime:_businessTime(sale['local_time']),
-    businessDate:sale['business_date'] as String?,
-    refundStatus: sale['refund_status']?.toString(),
-  );
+  OwnerGuestSale _saleFromJson(Object? sale) {
+    if (sale is! Map<String, Object?> ||
+        sale['sale_id'] is! String || (sale['sale_id'] as String).isEmpty ||
+        sale['status'] is! String || sale['amount'] is! int ||
+        sale['currency'] is! String || (sale['currency'] as String).isEmpty) {
+      throw const OwnerRepositoryException('salesLoadFailed');
+    }
+    return OwnerGuestSale(
+      saleId: sale['sale_id'] as String,
+      siteId: sale['site_id']?.toString(),
+      status: sale['status'] as String,
+      amount: sale['amount'] as int,
+      currency: sale['currency'] as String,
+      paymentMethod: sale['payment_method']?.toString() ?? 'UNKNOWN',
+      provider: sale['provider']?.toString(),
+      planId: sale['plan_id']?.toString(),
+      packageName: sale['package_name']?.toString(),
+      durationSeconds: (sale['duration_seconds'] as num?)?.toInt(),
+      createdAt: DateTime.tryParse((sale['confirmed_at']??sale['created_at'])?.toString() ?? ''),
+      siteName:sale['site_name'] as String?,
+      localTime:_businessTime(sale['local_time']),
+      businessDate:sale['business_date'] as String?,
+      refundStatus: sale['refund_status']?.toString(),
+    );
+  }
 
   @override
   Future<List<OwnerSite>> fetchSites() async {
@@ -4279,6 +4473,8 @@ class ApiOwnerRepository
       initials: _initials(businessName),
       ownerId: identity['owner_id']?.toString(),
       membershipId: identity['membership_id']?.toString(),
+      countryCode: identity['country_code']?.toString(),
+      timezone: identity['timezone']?.toString(),
       roles: (identity['roles'] as List<Object?>? ?? const [])
           .map((role) => role.toString())
           .toList(growable: false),

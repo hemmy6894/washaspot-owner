@@ -129,6 +129,24 @@ class SalesLayout extends WorkspaceLayout {
               fit(txt(plan(sale), 16, ink, bold)),
               gap(5),
               fit(txt('${method(sale)}  ·  ${time(sale)}', 13, muted, reg)),
+              if (sale.hasRefundActivity) ...[
+                gap(5),
+                fit(
+                  txt(
+                    switch (sale.refundStatus) {
+                      'CONFIRMED' => l('Refunded', 'Fedha zimerudishwa'),
+                      'FAILED' || 'REJECTED' => l(
+                        'Refund failed',
+                        'Marejesho yameshindikana',
+                      ),
+                      _ => l('Refund pending', 'Marejesho yanasubiri'),
+                    },
+                    13,
+                    sale.refundStatus == 'CONFIRMED' ? accent : v.warning,
+                    bold,
+                  ),
+                ),
+              ],
             ]),
           ),
           sp(7),

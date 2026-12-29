@@ -918,6 +918,7 @@ void main() {
           businessName: 'Demo Networks',
           email: 'owner@example.test',
           initials: 'DN',
+          roles: ['ACCOUNT_OWNER'],
         ),
       );
     appController.previewSetup(true);
@@ -1768,6 +1769,7 @@ void main() {
           businessName: 'Demo Networks',
           email: 'owner@example.test',
           initials: 'DN',
+          roles: ['NETWORK_OPERATOR'],
         ),
       );
     await tester.pumpWidget(

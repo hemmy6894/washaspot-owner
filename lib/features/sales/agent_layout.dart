@@ -165,6 +165,22 @@ class AgentLayout extends WorkspaceLayout {
           choice(entry.value, ids.contains(entry.key), () => toggle(entry.key)),
       ]),
   ];
+  Widget sheet(String title, List<Widget> children) => SafeArea(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+      child: col([
+        lane([
+          Expanded(child: txt(title, 21, ink, heavy)),
+          CloseButton(onPressed: () => Navigator.pop(context)),
+        ]),
+        gap(12),
+        ...children,
+        gap(16),
+        secondary(cancel, onPressed: () => Navigator.pop(context)),
+      ]),
+    ),
+  );
+
   String failure(Object? error) {
     if (denied(error)) {
       return l('Ask the owner for access.', 'Omba ruhusa kwa mmiliki.');

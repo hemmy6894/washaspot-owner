@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -15,6 +17,10 @@ class AgentDetailPage extends StatefulWidget {
 class _AgentDetailPageState extends State<AgentDetailPage> {
   late Future<(OwnerAgent, AgentOptions)> _future;
   bool _saved = false;
+  bool _sending = false;
+  String? _replacement, _previousId, _key;
+  Object? _error;
+
   @override
   void initState() {
     super.initState();
@@ -22,8 +28,126 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
   }
 
   void _load() {
+    _error = null;
     final repo = context.read<AgentRepository>();
     _future = withAgentOptions(repo.fetchAgent(widget.agentId), repo);
+  }
+
+  Future<void> _resend(OwnerAgent agent, AgentOptions options) async {
+    if (_sending ||
+        !agent.canManage ||
+        !agent.invited ||
+        agent.invitationId == null ||
+        agent.email == null) {
+      return;
+    }
+    final confirm = await showModalBottomSheet<bool>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final ui = AgentLayout(context);
+        return ui.sheet(ui.l('Send a new invitation?', 'Utume mwaliko mpya?'), [
+          ui.txt(agent.email!, 16, ui.ink, bold),
+          ui.gap(16),
+          ui.group([
+            ui.detail(ui.sites, ui.locations(options, agent.siteIds)),
+            ui.detail(ui.batches, agent.voucherBatchIds.length.toString()),
+          ]),
+          ui.gap(16),
+          ui.note(
+            Icons.link_off_rounded,
+            ui.l(
+              'The old link will stop working.',
+              'Kiungo cha awali hakitafanya kazi tena.',
+            ),
+          ),
+          ui.gap(20),
+          ui.primary(
+            ui.l('Send invitation', 'Tuma mwaliko'),
+            ic: Icons.send_rounded,
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ]);
+      },
+    );
+    if (!mounted || confirm != true || _sending) return;
+    if (_previousId != agent.invitationId) {
+      _previousId = agent.invitationId;
+      final random = Random.secure();
+      _key =
+          'resend-${List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+    }
+    setState(() => _sending = true);
+    try {
+      final result = await context
+          .read<AgentRepository>()
+          .resendAgentInvitation(
+            agentId: agent.agentId,
+            invitationId: agent.invitationId!,
+            idempotencyKey: _key!,
+          );
+      if (!mounted) return;
+      if (result.agentId != agent.agentId ||
+          result.email != agent.email ||
+          result.invitationStatus != 'PENDING_ACCEPTANCE' ||
+          result.status != 'INACTIVE' ||
+          result.invitationId == null ||
+          result.invitationId == agent.invitationId ||
+          result.invitationExpiresAt == null ||
+          !result.invitationExpiresAt!.isAfter(DateTime.now())) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      setState(() {
+        _replacement = result.invitationId;
+        _future = Future.value((result, options));
+      });
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Widget _invitation(AgentLayout ui, OwnerAgent agent) {
+    final first = agent.name.trim().split(' ').first;
+    if (_error != null) {
+      return ui.banner(
+        Icons.error_outline_rounded,
+        ui.l('Invitation not confirmed', 'Mwaliko haujathibitishwa'),
+        denied(_error)
+            ? ui.failure(_error)
+            : ui.l(
+                'Refresh before trying again.',
+                'Pakia upya kabla ya kujaribu tena.',
+              ),
+        warn: true,
+      );
+    }
+    if (agent.invitationStatus == 'EXPIRED') {
+      return ui.banner(
+        Icons.schedule_rounded,
+        ui.status(agent),
+        ui.l('$first has no access.', '$first hana ruhusa.'),
+        warn: true,
+      );
+    }
+    final created = _replacement != null && agent.invitationId == _replacement;
+    final expiry = agent.invitationExpiresAt?.toLocal();
+    final date = expiry == null
+        ? null
+        : '${expiry.day}/${expiry.month}/${expiry.year}';
+    return ui.banner(
+      Icons.mail_outline_rounded,
+      created
+          ? ui.l('New invitation created', 'Mwaliko mpya umeundwa')
+          : ui.pending,
+      date == null
+          ? ui.l('No active access.', 'Bado hana ruhusa.')
+          : ui.l('Link expires on $date.', 'Kiungo kitaisha tarehe $date.'),
+      warn: !created,
+    );
   }
 
   Future<void> _open(
@@ -91,24 +215,56 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
               ui.gap(14),
             ],
             ui.box(
-              ui.col([
-                ui.gap(6),
-                Center(child: ui.avatar(a, 62)),
-                ui.gap(12),
-                ui.txt(a.name, 22, ui.ink, heavy, TextAlign.center),
-                ui.gap(3),
-                ui.txt(a.email ?? '', 14, ui.muted, reg, TextAlign.center),
-                ui.gap(13),
-                Center(
-                  child: ui.fit(
-                    ui.badge(ui.status(a, full: true), type: ui.tone(a)),
-                  ),
+              ui.lane([
+                ui.avatar(a, 50),
+                ui.sp(14),
+                Expanded(
+                  child: ui.col([
+                    ui.txt(a.name, 19, ui.ink, heavy),
+                    if (a.email != null) ...[
+                      ui.gap(4),
+                      ui.txt(a.email!, 14, ui.muted, reg),
+                    ],
+                  ]),
                 ),
-                ui.gap(4),
               ]),
+              x: 16,
+              y: 17,
             ),
+            ui.gap(16),
+            if (a.invited)
+              _invitation(ui, a)
+            else
+              ui.box(
+                ui.lane([
+                  ui.ico(
+                    off
+                        ? Icons.lock_outline_rounded
+                        : Icons.check_circle_rounded,
+                    20,
+                    off ? ui.v.warning : ui.accent,
+                  ),
+                  ui.sp(9),
+                  Expanded(
+                    child: ui.txt(
+                      ui.status(a),
+                      16,
+                      off ? ui.v.warning : ui.accent,
+                      bold,
+                    ),
+                  ),
+                ]),
+                fill: off ? ui.v.warningSurface : ui.mint,
+                shadow: false,
+                x: 15,
+                y: 13,
+              ),
             ui.gap(22),
-            ui.h(ui.assigned),
+            ui.h(
+              a.invited
+                  ? ui.l('Access after acceptance', 'Ruhusa baada ya kukubali')
+                  : ui.assigned,
+            ),
             ui.gap(11),
             ui.group([
               _entry(
@@ -124,7 +280,7 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
                 batches.isEmpty ? ui.unassigned : batches,
               ),
             ]),
-            if (!a.active) ...[
+            if (!a.active && a.invitationStatus != 'EXPIRED') ...[
               ui.gap(16),
               ui.note(
                 Icons.lock_outline_rounded,
@@ -133,13 +289,42 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
                         '$first cannot access sales.',
                         '$first hawezi kuona mauzo.',
                       )
-                    : ui.l('No active access.', 'Bado hana ruhusa.'),
-                warn: true,
+                    : ui.l(
+                        'Access starts when $first accepts.',
+                        'Ruhusa itaanza $first akikubali.',
+                      ),
+                warn: off,
               ),
             ],
           ],
+          trailing: a.invited
+              ? IconButton(
+                  tooltip: ui.l('Refresh', 'Pakia upya'),
+                  onPressed: _sending ? null : () => setState(_load),
+                  icon: ui.ico(Icons.refresh_rounded, 23, ui.muted),
+                )
+              : null,
           actions: a.invited || !a.canManage
               ? [
+                  if (_error != null)
+                    ui.primary(
+                      ui.l('Refresh', 'Pakia upya'),
+                      ic: Icons.refresh_rounded,
+                      onPressed: () => setState(_load),
+                    )
+                  else if (a.canManage &&
+                      a.invited &&
+                      a.invitationId != null &&
+                      a.invitationId != _replacement &&
+                      (a.email?.isNotEmpty ?? false))
+                    ui.primary(
+                      a.invitationStatus == 'EXPIRED'
+                          ? ui.l('Send new invitation', 'Tuma mwaliko mpya')
+                          : ui.l('Resend invitation', 'Tuma mwaliko tena'),
+                      ic: Icons.outgoing_mail,
+                      loading: _sending,
+                      onPressed: () => _resend(a, options),
+                    ),
                   ui.secondary(
                     ui.backAgents,
                     onPressed: () => Navigator.maybePop(context),

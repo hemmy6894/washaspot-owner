@@ -14,6 +14,7 @@ class _Merchant extends FixtureOwnerRepository
     implements CustomerPaymentsRepository {
   _Merchant(this.status);
   String status;
+  bool available = true, ignoreChange = false;
   bool manage = true, voucher = false, confirmed = false;
   String? problem, readError;
   Completer<void>? pending;
@@ -26,14 +27,14 @@ class _Merchant extends FixtureOwnerRepository
     enabled: status != 'PAUSED' && status != 'DISCONNECTED',
     paymentConfirmed: confirmed,
     vouchers: voucher,
-    canIssue: true,
+    canIssue: available,
   );
   @override
   Future<CustomerPaymentSettings> customerPayments({bool? vouchers}) async {
     if (readError != null) {
       throw OwnerRepositoryException('test', apiCode: readError);
     }
-    voucher = vouchers ?? voucher;
+    if (!ignoreChange) voucher = vouchers ?? voucher;
     return state;
   }
 
@@ -76,6 +77,16 @@ Future<void> _mount(
   addTearDown(t.view.resetDevicePixelRatio);
   SharedPreferences.setMockInitialValues({'owner_language': language});
   final controller = AppController(await SharedPreferences.getInstance());
+  if (business) {
+    controller.signIn(
+      const OwnerProfile(
+        businessName: 'Demo Networks',
+        email: 'owner@example.test',
+        initials: 'DN',
+        roles: ['ACCOUNT_OWNER'],
+      ),
+    );
+  }
   await t.pumpWidget(
     MultiProvider(
       providers: [
@@ -100,6 +111,36 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Saved preferences do not confirm guest Wi-Fi or payments', (
+    t,
+  ) async {
+    final repo = _Merchant('PENDING_APPROVAL')
+      ..voucher = true
+      ..available = false;
+    await _mount(t, repo);
+    expect(find.text('Verify guest Wi-Fi first.'), findsOneWidget);
+    expect(find.textContaining('Guests can’t pay online yet.'), findsOneWidget);
+    await _tap(t, find.text('Vouchers'));
+    expect(repo.voucher, isFalse);
+    expect(
+      t.widget<SwitchListTile>(find.byType(SwitchListTile).last).onChanged,
+      isNull,
+    );
+  });
+  testWidgets('Missing voucher confirmation requires a fresh read', (t) async {
+    final repo = _Merchant('READY')
+      ..ignoreChange = true
+      ..confirmed = true;
+    await _mount(t, repo);
+    expect(find.text('Payment confirmed'), findsOneWidget);
+    await _tap(t, find.text('Vouchers'));
+    expect(find.byType(SwitchListTile), findsNothing);
+    await _tap(t, find.text('Try again'));
+    expect(
+      t.widget<SwitchListTile>(find.byType(SwitchListTile).last).value,
+      isFalse,
+    );
+  });
   testWidgets(
     'pending approval separates owner preference from guest availability',
     (t) async {

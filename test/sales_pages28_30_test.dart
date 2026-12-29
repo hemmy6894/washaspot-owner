@@ -31,6 +31,8 @@ class _PagedSalesRepository extends FixtureOwnerRepository {
   @override
   Future<OwnerSalesPage> fetchGuestSalesPage({
     String? status,
+    bool refunds = false,
+    bool today = false,
     required int page,
   }) async {
     if (status == 'FAILED') {

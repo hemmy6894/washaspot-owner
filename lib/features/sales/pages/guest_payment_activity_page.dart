@@ -5,15 +5,33 @@ import '../../../core/data/owner_repositories.dart';
 import '../sales_display.dart';
 import 'payment_detail_page.dart';
 
+enum PaymentFilter {
+  all(null),
+  confirmed('CONFIRMED'),
+  pending('PENDING'),
+  failed('FAILED'),
+  unverified('RECONCILIATION_REQUIRED'),
+  refunds(null);
+
+  const PaymentFilter(this.status);
+  final String? status;
+}
+
 class GuestPaymentActivityPage extends StatefulWidget {
-  const GuestPaymentActivityPage({super.key});
+  const GuestPaymentActivityPage({
+    super.key,
+    this.initial = PaymentFilter.all,
+    this.today = false,
+  });
+  final PaymentFilter initial;
+  final bool today;
   @override
   State<GuestPaymentActivityPage> createState() => _ActivityState();
 }
 
 class _ActivityState extends State<GuestPaymentActivityPage> {
-  static const filters = [null, 'CONFIRMED', 'PENDING', 'FAILED'];
-  int selected = 0, page = 0, revision = 0;
+  late PaymentFilter selected = widget.initial;
+  int page = 0, revision = 0;
   bool loading = false, more = false;
   Object? failure;
   final sales = <String, OwnerGuestSale>{};
@@ -23,7 +41,7 @@ class _ActivityState extends State<GuestPaymentActivityPage> {
     load();
   }
 
-  Future<void> load({bool append = false, int? filter}) async {
+  Future<void> load({bool append = false, PaymentFilter? filter}) async {
     if (append && (loading || !more)) return;
     final request = ++revision;
     setState(() {
@@ -38,7 +56,9 @@ class _ActivityState extends State<GuestPaymentActivityPage> {
     });
     try {
       final result = await context.read<SalesRepository>().fetchGuestSalesPage(
-        status: filters[selected],
+        status: selected.status,
+        refunds: selected == PaymentFilter.refunds,
+        today: widget.today,
         page: page + 1,
       );
       if (!mounted || revision != request) return;
@@ -84,7 +104,13 @@ class _ActivityState extends State<GuestPaymentActivityPage> {
         u.lane([
           u.ico(Icons.place_outlined),
           u.sp(7),
-          Expanded(child: u.txt(u.all, 15, u.muted)),
+          Expanded(
+            child: u.txt(
+              widget.today ? '${u.today} · ${u.all}' : u.all,
+              15,
+              u.muted,
+            ),
+          ),
           u.tap(
             u.ico(Icons.refresh_rounded),
             load,
@@ -92,10 +118,35 @@ class _ActivityState extends State<GuestPaymentActivityPage> {
           ),
         ]),
         u.gap(19),
-        u.pick(
-          [u.l('All', 'Yote'), for (final f in filters.skip(1)) u.label(f!)],
-          selected,
-          (i) => load(filter: i),
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (final f in PaymentFilter.values)
+              Semantics(
+                selected: selected == f,
+                child: u.tap(
+                  u.box(
+                    u.txt(
+                      switch (f) {
+                        PaymentFilter.all => u.l('All', 'Yote'),
+                        PaymentFilter.refunds => u.l('Refunds', 'Marejesho'),
+                        _ => u.label(f.status!),
+                      },
+                      14,
+                      f == selected ? u.c.onPrimary : u.ink,
+                      bold,
+                    ),
+                    fill: f == selected ? u.c.primary : null,
+                    x: 12,
+                    y: 11,
+                    r: 14,
+                    shadow: false,
+                  ),
+                  () => load(filter: f),
+                ),
+              ),
+          ],
         ),
         u.gap(23),
         for (final group in groups.entries) ...[
@@ -111,7 +162,7 @@ class _ActivityState extends State<GuestPaymentActivityPage> {
           const Center(child: CircularProgressIndicator())
         else if (sales.isEmpty)
           u.box(u.txt(u.strings.text('noGuestSales'), 15, u.muted)),
-        if (selected == 2 && sales.isNotEmpty)
+        if (selected == PaymentFilter.pending && sales.isNotEmpty)
           u.note(
             Icons.schedule,
             u.l(

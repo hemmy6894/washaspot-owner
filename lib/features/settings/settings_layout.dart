@@ -33,6 +33,8 @@ class SettingsLayout extends WorkspaceLayout {
   late final OwnerProfile? profile;
   @override
   late final bool sw;
+  bool get showNetworkTools =>
+      canManage || profile?.roles.contains('NETWORK_OPERATOR') == true;
   bool get canManage => profile?.roles.contains('ACCOUNT_OWNER') == true;
   @override
   Widget detail(String a, String b, {bool strong = false}) => pad(
@@ -59,22 +61,52 @@ class SettingsLayout extends WorkspaceLayout {
     _ => code,
   };
   String status(String? code) => switch (code) {
-    'ACTIVE' || 'READY' => active,
+    'ACTIVE' => active,
+    'READY' => l('Ready', 'Tayari'),
+    'DEGRADED' => l('Check setup', 'Kagua mipangilio'),
+    'DISCONNECTED' || 'NOT_CONFIGURED' => l('Not connected', 'Haijaunganishwa'),
     'INVITED' => l('Invited', 'Amealikwa'),
     'SUSPENDED' => l('Suspended', 'Amesimamishwa'),
     'DRAFT' => draft,
     'PUBLISHED' => live,
     'ARCHIVED' => l('Archived', 'Imehifadhiwa'),
-    'NOT_CONFIGURED' => l('Not connected', 'Haijaunganishwa'),
     'PENDING_APPROVAL' => l('Pending approval', 'Inasubiri idhini'),
     'REPLACE_KEYS' => l('Replace credentials', 'Badilisha taarifa'),
     'REVOKED' => l('Revoked', 'Imeondolewa'),
     'PAUSED' => l('Paused', 'Imesitishwa'),
     _ => unavailable,
   };
-  String date(DateTime? d) {
+  Widget searchBox(
+    TextEditingController controller,
+    String hint,
+    VoidCallback refresh,
+  ) => TextField(
+    controller: controller,
+    onChanged: (_) => refresh(),
+    autocorrect: false,
+    enableSuggestions: false,
+    textInputAction: TextInputAction.search,
+    decoration: decoration(Icons.search_rounded, hint).copyWith(
+      suffixIcon: controller.text.isEmpty
+          ? null
+          : IconButton(
+              tooltip: l('Clear search', 'Futa utafutaji'),
+              icon: ico(Icons.close_rounded, 20, muted),
+              onPressed: () {
+                controller.clear();
+                refresh();
+              },
+            ),
+    ),
+  );
+  Widget refreshButton(VoidCallback refresh) => IconButton(
+    tooltip: l('Refresh', 'Pakia upya'),
+    icon: ico(Icons.refresh_rounded, 23, muted),
+    onPressed: refresh,
+  );
+  String date(DateTime? d, {DateTime? businessDay}) {
     if (d == null) return unavailable;
-    final now = DateUtils.dateOnly(DateTime.now());
+    final now = DateUtils.dateOnly(businessDay ?? DateTime.now());
     if (DateUtils.isSameDay(d, now)) return today;
     if (DateUtils.isSameDay(d, DateTime(now.year, now.month, now.day - 1))) {
       return l('Yesterday', 'Jana');
@@ -117,6 +149,10 @@ class SettingsLayout extends WorkspaceLayout {
   Widget warning(Object? e) => note(
     Icons.info_outline_rounded,
     switch (e is OwnerRepositoryException ? e.apiCode : null) {
+      'MEMBER_CHANGED' => l(
+        'Access changed. Reopen this member to review the latest roles.',
+        'Ruhusa zimebadilika. Fungua taarifa za mfanyakazi tena.',
+      ),
       'MEMBER_ALREADY_EXISTS' => l(
         'Already on the team.',
         'Tayari yupo kwenye timu.',
@@ -129,7 +165,7 @@ class SettingsLayout extends WorkspaceLayout {
         'The draft changed. Open it again.',
         'Rasimu imebadilika. Ifungue tena.',
       ),
-      'OWNER_PERMISSION_DENIED' => l(
+      'OWNER_PERMISSION_DENIED' || 'PERMISSION_DENIED' => l(
         'Ask the owner for access.',
         'Omba ruhusa kwa mmiliki.',
       ),

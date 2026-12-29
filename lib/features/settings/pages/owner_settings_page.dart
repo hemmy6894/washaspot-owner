@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../settings_layout.dart';
 import 'business_settings_page.dart';
+import 'audit_activity_page.dart';
 import '../settings_screen.dart';
 import 'message_templates_page.dart';
 import 'roles_permissions_page.dart';
@@ -49,7 +50,9 @@ class _OwnerSettingsPageState extends State<OwnerSettingsPage> {
       type: MaterialType.transparency,
       child: u.heroPage(
         u.settings,
-        '${u.brand}  ·  ${roles.isEmpty ? u.l('Workspace', 'Akaunti') : roles.map(u.role).join(" · ")}',
+        roles.isEmpty
+            ? u.l('Workspace', 'Akaunti')
+            : roles.map(u.role).join(' · '),
         [
           u.summary(Icons.storefront_outlined, u.brand, u.profile?.email ?? ''),
           u.gap(18),
@@ -61,21 +64,30 @@ class _OwnerSettingsPageState extends State<OwnerSettingsPage> {
               u.business,
               const BusinessSettingsPage(),
             ),
-            u.link(
-              Icons.receipt_long_outlined,
-              u.subscription,
-              const SubscriptionPage(),
-            ),
-            u.link(
-              Icons.people_outline_rounded,
-              u.roles,
-              const RolesPermissionsPage(),
-            ),
-            u.link(
-              Icons.forum_outlined,
-              u.messages,
-              const MessageTemplatesPage(),
-            ),
+            if (u.canManage)
+              u.link(
+                Icons.receipt_long_outlined,
+                u.subscription,
+                const SubscriptionPage(),
+              ),
+            if (u.canManage)
+              u.link(
+                Icons.people_outline_rounded,
+                u.roles,
+                const RolesPermissionsPage(),
+              ),
+            if (u.showNetworkTools)
+              u.link(
+                Icons.history_rounded,
+                u.activity,
+                const AuditActivityPage(),
+              ),
+            if (u.canManage)
+              u.link(
+                Icons.forum_outlined,
+                u.messages,
+                const MessageTemplatesPage(),
+              ),
           ]),
           u.gap(16),
           u.group([

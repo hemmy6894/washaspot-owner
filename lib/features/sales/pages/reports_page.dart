@@ -17,6 +17,7 @@ class ReportsPage extends StatefulWidget {
 
 class _ReportsState extends State<ReportsPage> {
   String format = 'PDF';
+  String period = 'this_month';
   String? key, error;
   OwnerReportExport? export;
   bool busy = false;
@@ -69,6 +70,7 @@ class _ReportsState extends State<ReportsPage> {
         key ??= _newKey();
         final result = await repo.createGuestSalesExport(
           format: format,
+          period: period,
           idempotencyKey: key!,
         );
         if (mounted) accept(result);
@@ -91,6 +93,10 @@ class _ReportsState extends State<ReportsPage> {
       }
     } catch (e) {
       if (!mounted) return;
+      if (e is OwnerRepositoryException &&
+          e.apiCode == 'IDEMPOTENCY_CONFLICT') {
+        key = null;
+      }
       final message = e is OwnerRepositoryException
           ? e.messageKey
           : step == _Step.ready
@@ -121,6 +127,11 @@ class _ReportsState extends State<ReportsPage> {
   @override
   Widget build(BuildContext context) {
     final u = SalesLayout(context);
+    final periods = {
+      'today': u.today,
+      'last_7_days': u.l('Last 7 days', 'Siku 7 zilizopita'),
+      'this_month': u.l('This month', 'Mwezi huu'),
+    };
     final form = step == _Step.form,
         pending = step == _Step.pending,
         ready = step == _Step.ready,
@@ -219,7 +230,39 @@ class _ReportsState extends State<ReportsPage> {
         u.h(u.l('Report details', 'Maelezo ya ripoti')),
         u.gap(11),
         u.group([
-          u.detail(u.l('Period', 'Kipindi'), u.l('This month', 'Mwezi huu')),
+          if (form)
+            u.pad(
+              u.lane([
+                Expanded(child: u.txt(u.l('Period', 'Kipindi'), 14, u.muted)),
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: period,
+                    icon: u.ico(Icons.expand_more_rounded),
+                    items: [
+                      for (final entry in periods.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: u.txt(entry.value, 15, u.ink, bold),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) {
+                            if (value != null && value != period) {
+                              setState(() {
+                                period = value;
+                                key = null;
+                              });
+                            }
+                          },
+                  ),
+                ),
+              ]),
+              0,
+              3,
+            )
+          else
+            u.detail(u.l('Period', 'Kipindi'), periods[period]!),
           u.detail(u.l('Locations', 'Maeneo'), u.all),
           if (!form) u.detail(u.l('Format', 'Aina ya faili'), format),
         ]),
