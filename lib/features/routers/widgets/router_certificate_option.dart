@@ -22,6 +22,7 @@ class RouterCertificateOption extends StatelessWidget {
           ? null
           : (value) => onChanged!(value ?? false),
       title: Text(strings.text('routerIncludeSsl')),
+      subtitle: selected ? Text(strings.text('routerIncludeSslHint')) : null,
     );
   }
 }

@@ -117,6 +117,7 @@ class RouterActionImpactPreview {
     required this.managementAccessPreserved,
     required this.requiresOnSiteRecovery,
     required this.impactCountVerified,
+    this.blockedReason,
     required this.warnings,
   });
 
@@ -125,6 +126,7 @@ class RouterActionImpactPreview {
   final int affectedActiveSessions;
   final bool managementAccessPreserved;
   final bool requiresOnSiteRecovery;
+  final String? blockedReason;
   final bool impactCountVerified;
   final List<String> warnings;
 }
@@ -240,6 +242,7 @@ class OwnerRouter {
     required this.status,
     this.model,
     this.guestReadiness,
+    this.guestSignInsPaused,
     this.lastSeenAt,
     this.reporting,
     this.activeSessionCount,
@@ -253,6 +256,7 @@ class OwnerRouter {
   final String status;
   final String? model;
   final String? guestReadiness;
+  final bool? guestSignInsPaused;
   final DateTime? lastSeenAt;
   final bool? reporting;
   final int? activeSessionCount;
@@ -294,8 +298,13 @@ class RouterOnboarding {
     required this.status,
     required this.connectionConfigured,
     this.automaticSetupAvailable,
+    this.restartSetupAvailable = false,
+    this.allowRestart = false,
     this.guestSetupAvailable = false,
     this.guestVerified = false,
+    this.wifiModes = const [],
+    this.wifiMode = 'EXTERNAL',
+    this.wifiSsid,
     this.testCode,
     this.managementIp,
     this.expiresAt,
@@ -307,8 +316,13 @@ class RouterOnboarding {
   final String status;
   final bool connectionConfigured;
   final bool? automaticSetupAvailable;
+  final bool restartSetupAvailable;
+  final bool allowRestart;
   final bool guestSetupAvailable;
   final bool guestVerified;
+  final List<String> wifiModes;
+  final String wifiMode;
+  final String? wifiSsid;
   final String? testCode;
   final String? managementIp;
   final String? expiresAt;
@@ -320,6 +334,9 @@ abstract interface class GuestSetupRepository {
   Future<RouterOnboarding> prepareGuestSetup(
     String routerId, {
     required bool pairing,
+    bool allowRestart = false,
+    String wifiMode = 'EXTERNAL',
+    String? wifiSsid,
   });
 }
 
@@ -330,7 +347,7 @@ abstract interface class RouterSetupRepository {
 
   Future<RouterOnboarding> fetchRouterOnboarding(String routerId);
 
-  Future<RouterOnboarding> startRouterOnboarding(String routerId);
+  Future<RouterOnboarding> startRouterOnboarding(String routerId, {bool allowRestart = false});
 
   Future<RouterConnection> fetchRouterConnection(String routerId);
 
@@ -1721,7 +1738,7 @@ class FixtureOwnerRepository
       );
 
   @override
-  Future<RouterOnboarding> startRouterOnboarding(String routerId) async =>
+  Future<RouterOnboarding> startRouterOnboarding(String routerId, {bool allowRestart = false}) async =>
       RouterOnboarding(
         routerId: routerId,
         status: 'PENDING',
@@ -2404,14 +2421,34 @@ class ApiOwnerRepository
   Future<RouterOnboarding> prepareGuestSetup(
     String routerId, {
     required bool pairing,
+    bool allowRestart = false,
+    String wifiMode = 'EXTERNAL',
+    String? wifiSsid,
   }) async {
     try {
       final path = pairing ? 'onboarding' : 'guest-setup';
       final result = await _api.post(
         '$_prefix/routers/$routerId/$path',
-        body: pairing ? {'guest_setup': true} : {'confirmed': true},
+        body: {
+          if (pairing) 'guest_setup': true else 'confirmed': true,
+          if (pairing && allowRestart) 'allow_restart': true,
+          if (wifiMode != 'EXTERNAL') ...{
+            'wifi_mode': wifiMode,
+            'wifi_ssid': wifiSsid,
+          },
+        },
       );
-      return _routerOnboarding(result);
+      final receipt = _routerOnboarding(result);
+      // Older APIs can ignore unknown fields. Never copy a different setup.
+      if (receipt.status != 'VERIFIED' &&
+          (receipt.wifiMode != wifiMode ||
+              (wifiMode != 'EXTERNAL' &&
+                  (receipt.routerId != routerId ||
+                      wifiSsid == null ||
+                      receipt.wifiSsid != wifiSsid)))) {
+        throw const OwnerRepositoryException('guestWifiMismatch');
+      }
+      return receipt;
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -3454,6 +3491,7 @@ class ApiOwnerRepository
         displayName: result['display_name']?.toString() ?? '',
         status: result['private_reachability']?.toString() ?? 'UNKNOWN',
         guestReadiness: result['guest_readiness']?.toString() ?? 'UNVERIFIED',
+        guestSignInsPaused: result['guest_signins_paused'] as bool?,
         lastSeenAt: DateTime.tryParse(result['last_seen_at']?.toString() ?? ''),
       );
     } on OwnerApiException catch (error) {
@@ -3562,10 +3600,13 @@ class ApiOwnerRepository
   }
 
   @override
-  Future<RouterOnboarding> startRouterOnboarding(String routerId) async {
+  Future<RouterOnboarding> startRouterOnboarding(String routerId, {bool allowRestart = false}) async {
     try {
       return _routerOnboarding(
-        await _api.post('$_prefix/routers/$routerId/onboarding'),
+        await _api.post(
+          '$_prefix/routers/$routerId/onboarding',
+          body: {if (allowRestart) 'allow_restart': true},
+        ),
       );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
@@ -3941,6 +3982,11 @@ class ApiOwnerRepository
             result['management_access_preserved'] == true,
         requiresOnSiteRecovery: result['requires_on_site_recovery'] == true,
         impactCountVerified: result['impact_count_verified'] == true,
+        blockedReason: result['unavailable_reason']?.toString() ??
+            (result.containsKey('action_available') &&
+                    result['action_available'] != true
+                ? 'ROUTER_ACTIONS_DISABLED'
+                : null),
         warnings: (result['warnings'] as List<Object?>? ?? const [])
             .map((warning) => warning.toString())
             .toList(growable: false),
@@ -3969,6 +4015,12 @@ class ApiOwnerRepository
       );
       return _routerAction(result);
     } on OwnerApiException catch (error) {
+      if (error.code == 'ROUTER_INTEGRATION_DISABLED') {
+        throw OwnerRepositoryException(
+          'routerControlsDisabled',
+          apiCode: error.details['reason']?.toString() ?? error.code,
+        );
+      }
       throw _mapError(error);
     }
   }
@@ -4553,6 +4605,9 @@ class ApiOwnerRepository
       'ROUTER_GATEWAY_INVALID_RESPONSE' => 'routerIdentityMismatch',
       'ROUTER_CONNECTION_CONFLICT' => 'routerConnectionConflict',
       'ROUTER_CONNECTION_CHANGED' => 'routerConnectionChanged',
+      'WIFI_NAME_INVALID' => 'guestWifiNameInvalid',
+      'WIFI_MODE_CONFLICT' => 'guestWifiConflict',
+      'WIFI_MODE_INVALID' => 'guestWifiMismatch',
       'ROUTER_BOOTSTRAP_UNAVAILABLE' => 'routerOnboardingUnavailable',
       'ROUTER_SERIAL_REQUIRED' => 'routerSerialRequired',
       'ROUTER_SERIAL_INVALID' => 'routerSerialInvalid',
@@ -4669,8 +4724,14 @@ class ApiOwnerRepository
         status: value['status']?.toString() ?? 'NOT_STARTED',
         connectionConfigured: value['connection_configured'] == true,
         automaticSetupAvailable: value['automatic_setup_available'] as bool?,
+        restartSetupAvailable: value['restart_setup_available'] == true,
+        allowRestart: value['allow_restart'] == true,
         guestSetupAvailable: value['guest_setup_available'] == true,
         guestVerified: value['guest_verified'] == true,
+        wifiModes: (value['wifi_modes'] as List?)?.whereType<String>().toList() ??
+            const [],
+        wifiMode: value['wifi_mode']?.toString() ?? 'EXTERNAL',
+        wifiSsid: value['wifi_ssid']?.toString(),
         testCode: value['test_code']?.toString(),
         managementIp: value['management_ip']?.toString(),
         expiresAt: value['expires_at']?.toString(),

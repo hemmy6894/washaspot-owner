@@ -20,11 +20,23 @@ const _guest =
     'http-header-field="X-WashaSpot-Token:guest-test" check-certificate=yes '
     'dst-path=ws-guest.rsc; /import file-name=ws-guest.rsc; } '
     'on-error={ :error \$wsFailure }; }';
-const _ssl = '/certificate/settings/set builtin-trust-anchors=trusted';
+void expectSecureSetup(String actual, String original) {
+  expect(actual, endsWith(' $original }'));
+  expect(actual, contains('builtin-trust-anchors=trusted'));
+  expect(actual, contains('get builtin-trust-store'));
+  expect(actual, contains('get current-defaults'));
+  expect(actual, contains(r'($wsStore,"fetch")'));
+  expect(actual, isNot(contains('builtin-trust-store=all')));
+  expect(actual, isNot(contains('check-certificate=no')));
+  expect(actual, isNot(contains('\n')));
+}
 
 class _Setup extends FixtureOwnerRepository implements GuestSetupRepository {
   int starts = 0;
   bool claimed = false;
+  String? selectedMode, selectedName;
+  bool legacy = false;
+  bool restartRequested = false;
 
   @override
   Future<RouterOnboarding> fetchRouterOnboarding(String routerId) async =>
@@ -37,30 +49,47 @@ class _Setup extends FixtureOwnerRepository implements GuestSetupRepository {
             : 'PENDING',
         connectionConfigured: false,
         guestSetupAvailable: true,
+        restartSetupAvailable: !legacy,
+        wifiModes: legacy ? const [] : const ['EXTERNAL', 'BUILT_IN', 'BOTH'],
+        wifiSsid: 'NJ PUBLIC INTERNET',
       );
 
   @override
   Future<RouterOnboarding> prepareGuestSetup(
     String routerId, {
     required bool pairing,
+    bool allowRestart = false,
+    String wifiMode = 'EXTERNAL',
+    String? wifiSsid,
   }) async {
+    restartRequested = allowRestart;
+    selectedMode = wifiMode;
+    selectedName = wifiSsid;
     starts++;
     return RouterOnboarding(
       routerId: routerId,
       status: 'PENDING',
       connectionConfigured: !pairing,
       guestSetupAvailable: true,
+      allowRestart: allowRestart,
+      wifiMode: wifiMode,
+      wifiSsid: wifiSsid,
       testCode: 'test-only',
       command: pairing ? '$_router; $_guest' : _guest,
     );
   }
 
   @override
-  Future<RouterOnboarding> startRouterOnboarding(String routerId) async {
+  Future<RouterOnboarding> startRouterOnboarding(
+    String routerId, {
+    bool allowRestart = false,
+  }) async {
+    restartRequested = allowRestart;
     starts++;
     return RouterOnboarding(
       routerId: routerId,
       status: 'PENDING',
+      allowRestart: allowRestart,
       command: _router,
       connectionConfigured: false,
     );
@@ -74,10 +103,11 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     bool guestOnly = false,
+    bool legacy = false,
     bool sw = false,
     bool dark = false,
   }) async {
-    repo = _Setup();
+    repo = _Setup()..legacy = legacy;
     denied = false;
     copies = [];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -139,14 +169,14 @@ void main() {
             sw ? 'Sanidi Wi-Fi ya wageni' : 'Set up guest Wi-Fi',
           );
           await tap(tester, sw ? 'Anza usanidi' : 'Start setup');
-          const expected = '{ $_ssl; $_router; $_guest }';
+          const expected = '$_router; $_guest';
           expect(
-            find.text(expected),
+            find.textContaining(expected),
             findsNothing,
             reason: 'Sensitive command starts collapsed',
           );
           await tap(tester, copy);
-          expect(copies, [expected]);
+          expectSecureSetup(copies.single, expected);
           expect(copies.single, isNot(contains('\n')));
           expect(copies.single, isNot(contains('check-certificate=no')));
           expect(repo.starts, 1);
@@ -154,11 +184,82 @@ void main() {
           await tester.pump(const Duration(seconds: 6));
           await tester.pumpAndSettle();
           expect(find.text(copy), findsNothing);
-          expect(find.text(expected), findsNothing);
+          expect(find.textContaining(expected), findsNothing);
           await tester.pumpWidget(const SizedBox());
         },
       );
     }
+  }
+
+  for (final guestOnly in [false, true]) {
+    for (final mode in ['EXTERNAL', 'BUILT_IN', 'BOTH']) {
+      testWidgets('Wi-Fi selection $mode guestOnly=$guestOnly', (tester) async {
+        await open(
+          tester,
+          guestOnly: guestOnly,
+          sw: guestOnly,
+          dark: guestOnly,
+        );
+        if (!guestOnly) await tap(tester, 'Set up guest Wi-Fi');
+        final label = switch (mode) {
+          'BUILT_IN' => guestOnly ? 'Wi-Fi ya ruta' : 'Built-in Wi-Fi',
+          'BOTH' => guestOnly ? 'Zote mbili' : 'Both',
+          _ => guestOnly ? 'AP ya nje' : 'External AP',
+        };
+        await tap(tester, label);
+        if (mode != 'EXTERNAL') {
+          expect(find.text('NJ PUBLIC INTERNET'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), '  Sinza Guest  ');
+        } else {
+          expect(find.byType(TextField), findsNothing);
+        }
+        await tap(tester, guestOnly ? 'Anza usanidi' : 'Start setup');
+        expect(repo.selectedMode, mode);
+        expect(repo.selectedName, mode == 'EXTERNAL' ? null : 'Sinza Guest');
+        expect(repo.starts, 1);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('invalid Wi-Fi name blocks setup until corrected', (
+    tester,
+  ) async {
+    await open(tester, guestOnly: true);
+    await tap(tester, 'Both');
+    for (final name in ['   ', 'é' * 17]) {
+      await tester.enterText(find.byType(TextField), name);
+      await tap(tester, 'Start setup');
+      expect(find.textContaining('1–32 bytes'), findsOneWidget);
+      expect(repo.starts, 0);
+    }
+    await tester.enterText(find.byType(TextField), 'é' * 16);
+    await tap(tester, 'Start setup');
+    expect(repo.starts, 1);
+  });
+
+  testWidgets('old servers keep the external AP flow', (tester) async {
+    await open(tester, guestOnly: true, legacy: true);
+    expect(find.text('Built-in Wi-Fi'), findsNothing);
+    expect(find.textContaining('VLAN 20'), findsOneWidget);
+    await tap(tester, 'Start setup');
+    expect(repo.selectedMode, 'EXTERNAL');
+  });
+
+  for (final guest in [true, false]) {
+    testWidgets('restart permission requires opt-in guest=$guest', (
+      tester,
+    ) async {
+      await open(tester);
+      await tap(tester, 'Allow remote restart');
+      if (guest) await tap(tester, 'Set up guest Wi-Fi');
+      await tap(tester, 'Start setup');
+      expect(repo.restartRequested, isTrue);
+      expect(repo.starts, 1);
+      expect(find.text('Copy command'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets('router-only command stays intact unless SSL is selected', (
@@ -170,7 +271,7 @@ void main() {
     expect(copies, [_router]);
     await tap(tester, 'Include SSL setup');
     await tap(tester, 'Copy command');
-    expect(copies.last, '{ $_ssl; $_router }');
+    expectSecureSetup(copies.last, _router);
     await tap(tester, 'Include SSL setup');
     await tap(tester, 'Copy command');
     expect(copies.last, _router);
@@ -185,7 +286,7 @@ void main() {
     await tap(tester, 'Include SSL setup');
     await tap(tester, 'Start setup');
     await tap(tester, 'Copy command');
-    expect(copies, ['{ $_ssl; $_guest }']);
+    expectSecureSetup(copies.single, _guest);
     expect(repo.starts, 1);
   });
 

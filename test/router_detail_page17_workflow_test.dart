@@ -31,6 +31,9 @@ class _RouterApiFixture {
   int routerReads = 0;
   int historyReads = 0;
   int actionPosts = 0;
+  String? blocked;
+  bool disabledOnSubmit = false;
+  int previews = 0;
   int writes = 0;
   int guestReads = 0;
   int checkReads = 0;
@@ -128,10 +131,12 @@ class _RouterApiFixture {
         }
         if (request.method == 'GET' &&
             path.endsWith('/actions/impact-preview')) {
-          expect(request.url.queryParameters['action'], 'RESUME_GUEST_WIFI');
+          previews++;
           return _json({
+            'action_available': blocked == null,
+            'unavailable_reason': blocked,
             'preview_id': '00000000-0000-4000-8000-000000000080',
-            'action': 'RESUME_GUEST_WIFI',
+            'action': request.url.queryParameters['action'],
             'affected_active_sessions': 0,
             'management_access_preserved': true,
             'requires_on_site_recovery': false,
@@ -142,6 +147,14 @@ class _RouterApiFixture {
         if (request.method == 'POST' &&
             path.endsWith('/routers/router-001/actions')) {
           actionPosts++;
+          if (disabledOnSubmit) {
+            return _json({
+              'error': {
+                'code': 'ROUTER_INTEGRATION_DISABLED',
+                'message': 'Unavailable',
+              },
+            }, 503);
+          }
           expect(jsonDecode(request.body)['action'], 'RESUME_GUEST_WIFI');
           return _json({
             'request_id': 'resume-001',
@@ -235,6 +248,63 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPadding);
   }
+
+  for (final restart in [true, false]) {
+    testWidgets('control blocked before confirmation reboot=$restart', (
+      tester,
+    ) async {
+      phone(tester);
+      final fixture = _RouterApiFixture()
+        ..blocked = restart
+            ? 'ROUTER_RESTART_DISABLED'
+            : 'ROUTER_ACTIONS_DISABLED';
+      await openPage(tester, fixture, mode: restart ? 'dark' : 'light');
+      final name = restart ? 'Restart router' : 'Pause guest Wi-Fi';
+      for (final label in ['Router controls', name]) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+      expect(find.widgetWithText(FilledButton, name), findsNothing);
+      expect(
+        find.textContaining(
+          restart
+              ? 'Remote restart is turned off'
+              : 'Router controls are unavailable',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Check availability'));
+      await tester.pumpAndSettle();
+      expect(fixture.previews, 2);
+      expect(fixture.actionPosts, 0);
+    });
+  }
+
+  testWidgets(
+    'legacy disabled action cannot be resent as a verification failure',
+    (tester) async {
+      phone(tester);
+      final fixture = _RouterApiFixture()..disabledOnSubmit = true;
+      await openPage(tester, fixture);
+      for (final label in ['Router controls', 'Pause guest Wi-Fi']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.widgetWithText(FilledButton, 'Pause guest Wi-Fi'));
+      await tester.pumpAndSettle();
+      expect(fixture.actionPosts, 1);
+      expect(find.textContaining('verification is unavailable'), findsNothing);
+      expect(find.text('Check availability'), findsOneWidget);
+      expect(
+        find.widgetWithText(FilledButton, 'Pause guest Wi-Fi'),
+        findsNothing,
+      );
+    },
+  );
 
   final sheet = find.byType(GuestSetupSheet);
   Finder inSheet(String text) =>

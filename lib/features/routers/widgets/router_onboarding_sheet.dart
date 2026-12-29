@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
 import '../router_setup_command.dart';
+import 'guest_wireless_options.dart';
 import 'router_certificate_option.dart';
 import 'router_connection_sheet.dart';
 
@@ -30,7 +31,9 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
   String? _command;
   String? _testCode;
   bool _includeGuest = false;
+  bool _allowRestart = false;
   bool _includeSsl = false;
+  final _wireless = GuestWirelessDraft();
   String? _errorKey;
   Timer? _poller;
   bool _working = false;
@@ -43,6 +46,7 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
 
   @override
   void dispose() {
+    _wireless.name.dispose();
     _poller?.cancel();
     super.dispose();
   }
@@ -56,6 +60,8 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
           .fetchRouterOnboarding(widget.routerId);
       if (!mounted) return;
       setState(() {
+        if (result.routerId == widget.routerId) _wireless.load(result);
+        if (!result.restartSetupAvailable) _allowRestart = false;
         _onboarding = result;
         _errorKey = null;
       });
@@ -69,18 +75,38 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
 
   Future<void> _start() async {
     if (_working) return;
+    if (_includeGuest && !_wireless.valid) {
+      setState(() => _wireless.showError = true);
+      return;
+    }
     setState(() {
       _working = true;
       _errorKey = null;
     });
     try {
       final repo = context.read<RouterSetupRepository>();
-      final result = _includeGuest && repo is GuestSetupRepository
+      if (_includeGuest &&
+          (repo is! GuestSetupRepository ||
+              _onboarding?.guestSetupAvailable != true ||
+              _onboarding?.routerId != widget.routerId)) {
+        throw const OwnerRepositoryException('guestSetupWait');
+      }
+      final result = _includeGuest
           ? await (repo as GuestSetupRepository).prepareGuestSetup(
               widget.routerId,
               pairing: true,
+              allowRestart: _allowRestart,
+              wifiMode: _wireless.mode,
+              wifiSsid: _wireless.ssid,
             )
-          : await repo.startRouterOnboarding(widget.routerId);
+          : await repo.startRouterOnboarding(
+              widget.routerId,
+              allowRestart: _allowRestart,
+            );
+      if (result.routerId != widget.routerId ||
+          result.allowRestart != _allowRestart) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
       if (!mounted) return;
       setState(() {
         _onboarding = result;
@@ -216,6 +242,26 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
               ? null
               : (value) => setState(() => _includeSsl = value),
         ),
+        if (!hasCommand && onboarding.restartSetupAvailable)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _allowRestart,
+            onChanged: _working
+                ? null
+                : (value) => setState(() => _allowRestart = value ?? false),
+            title: Text(
+              u.l(
+                'Allow remote restart',
+                'Ruhusu kuanzisha ruta upya kwa mbali',
+              ),
+            ),
+            subtitle: Text(
+              u.l(
+                'Optional. Only the account owner can request a restart.',
+                'Si lazima. Mmiliki wa akaunti pekee anaweza kuomba ruta ianze upya.',
+              ),
+            ),
+          ),
         if (!hasCommand && onboarding.guestSetupAvailable)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -226,6 +272,8 @@ class _RouterOnboardingSheetState extends State<RouterOnboardingSheet> {
             title: Text(t('guestInstall')),
             subtitle: Text(t('guestInstallScope')),
           ),
+        if (!hasCommand && onboarding.guestSetupAvailable && _includeGuest)
+          GuestWirelessOptions(draft: _wireless, busy: _working),
         u.note(
           Icons.lock_outline,
           u.l('Keep the command private.', 'Weka amri hii kwa siri.'),

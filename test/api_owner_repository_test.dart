@@ -110,6 +110,45 @@ void main() {
     },
   );
 
+  for (final pairing in [true, false]) {
+    for (final mode in ['BUILT_IN', 'BOTH']) {
+      test('guest Wi-Fi mode $mode pairing=$pairing rejects a downgrade', () async {
+        FlutterSecureStorage.setMockInitialValues({
+          'washaspot_owner_access_token': 'owner-test',
+        });
+        var omitOptions = false;
+        final api = ApiOwnerRepository(
+          OwnerApiClient(
+            baseUrl: 'https://api.test',
+            client: MockClient((r) async {
+              expect(r.url.path, endsWith(pairing ? '/onboarding' : '/guest-setup'));
+              final options = {'wifi_mode': mode, 'wifi_ssid': 'NJ PUBLIC INTERNET'};
+              expect(jsonDecode(r.body), {
+                if (pairing) 'guest_setup': true else 'confirmed': true,
+                ...options,
+              });
+              return http.Response(jsonEncode({
+                'status': 'PENDING',
+                'router_id': 'r1',
+                'command': 'private',
+                if (!omitOptions) ...options,
+              }), pairing ? 201 : 200);
+            }),
+          ),
+        );
+        Future<RouterOnboarding> request() => api.prepareGuestSetup(
+          'r1', pairing: pairing, wifiMode: mode, wifiSsid: 'NJ PUBLIC INTERNET',
+        );
+        final receipt = await request();
+        expect(receipt.wifiMode, mode);
+        expect(receipt.wifiSsid, 'NJ PUBLIC INTERNET');
+        expect(receipt.guestVerified, isFalse);
+        omitOptions = true;
+        await expectLater(request(), throwsA(isA<OwnerRepositoryException>()));
+      });
+    }
+  }
+
   test('guest setup is explicit and bundle updates retain location', () async {
     FlutterSecureStorage.setMockInitialValues({
       'washaspot_owner_access_token': 'owner-test',

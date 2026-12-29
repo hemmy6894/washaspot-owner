@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
 import '../router_setup_command.dart';
+import 'guest_wireless_options.dart';
 import 'router_certificate_option.dart';
 
 class GuestSetupSheet extends StatefulWidget {
@@ -33,11 +34,18 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
   bool verified = false;
   bool _awaitingConfirmation = false;
   bool _includeSsl = false;
+  final _wireless = GuestWirelessDraft();
 
   @override
   void initState() {
     super.initState();
     check();
+  }
+
+  @override
+  void dispose() {
+    _wireless.name.dispose();
+    super.dispose();
   }
 
   Future<void> _readStatus() async {
@@ -48,6 +56,7 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
     setState(() {
       available =
           status.guestSetupAvailable && status.routerId == widget.routerId;
+      if (available) _wireless.load(status, widget.ssid);
       verified = available && status.guestVerified;
       if (!available || verified) receipt = null;
       if (!available) {
@@ -83,6 +92,10 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
         _awaitingConfirmation) {
       return;
     }
+    if (!_wireless.valid) {
+      setState(() => _wireless.showError = true);
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -93,6 +106,8 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
       final result = await repo.prepareGuestSetup(
         widget.routerId,
         pairing: false,
+        wifiMode: _wireless.mode,
+        wifiSsid: _wireless.ssid,
       );
       if (!mounted) return;
       if (result.routerId.isNotEmpty && result.routerId != widget.routerId) {
@@ -126,7 +141,11 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
     final canStart = available && !_awaitingConfirmation;
     void close() => Navigator.of(context).pop();
 
-    final wifi = widget.ssid ?? u.l('guest Wi-Fi', 'Wi-Fi ya wageni');
+    final wifi =
+        receipt?.wifiSsid ??
+        _wireless.ssid ??
+        widget.ssid ??
+        u.l('guest Wi-Fi', 'Wi-Fi ya wageni');
     if (verified) {
       return u.sheet(u.l('Guest Wi-Fi verified', 'Wi-Fi imethibitishwa'), [
         u.banner(
@@ -153,6 +172,8 @@ class _GuestSetupSheetState extends State<GuestSetupSheet> {
       if (widget.caption != null) ...[u.contextRow(widget.caption!), u.gap(13)],
       if (canStart && command == null) ...[
         u.note(Icons.shield_outlined, s.text('guestInstallScope')),
+        u.gap(12),
+        GuestWirelessOptions(draft: _wireless, busy: busy),
         RouterCertificateOption(
           selected: _includeSsl,
           onChanged: busy ? null : (v) => setState(() => _includeSsl = v),

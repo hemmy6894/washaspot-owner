@@ -57,6 +57,24 @@ class _RouterDetailPageState extends State<RouterDetailPage> {
             final actions = await actionRepository.fetchRouterActionHistory(
               routerId: routerId,
             );
+            final restart = _latestAction(actions, const {'REBOOT'});
+            if (restart != null && restart.status == 'REQUESTED') {
+              final checked = await actionRepository.fetchRouterActionStatus(
+                routerId: routerId,
+                requestId: restart.requestId,
+              );
+              if (checked.action != restart.action ||
+                  checked.requestId != restart.requestId) {
+                throw const OwnerRepositoryException('invalidApiResponse');
+              }
+              return _ApiRouterDetail(
+                record: record,
+                actions: [
+                  for (final item in actions)
+                    if (item.requestId == restart.requestId) checked else item,
+                ],
+              );
+            }
             return _ApiRouterDetail(record: record, actions: actions);
           } catch (error) {
             return _ApiRouterDetail(record: record, actionsError: error);
@@ -127,7 +145,9 @@ class _RouterDetailPageState extends State<RouterDetailPage> {
             record.status == 'REACHABLE' && record.guestReadiness == 'READY';
         final checksRemaining = record.status == 'REACHABLE' && !ready;
         final paused =
-            ready && latestConfirmedGuestAction?.action == 'PAUSE_GUEST_WIFI';
+            ready &&
+            (record.guestSignInsPaused ??
+                (latestConfirmedGuestAction?.action == 'PAUSE_GUEST_WIFI'));
         final rebootRecovered =
             ready &&
             !_recoveryDismissed &&

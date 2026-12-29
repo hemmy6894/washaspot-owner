@@ -125,7 +125,44 @@ class _ReviewState extends State<RouterActionReview> {
 
   RouterActionImpactPreview? _impactPreview;
   RouterActionSnapshot? _apiAction;
-  String? _apiRequestId, _actionKey, _errorMessage;
+  String? _apiRequestId, _actionKey, _errorMessage, _blocked;
+
+  String _reason(LocationLayout u, String code) => switch (code) {
+    'OWNER_PERMISSION_DENIED' => u.l(
+      'You do not have permission for this action.',
+      'Huna ruhusa ya kufanya hivi.',
+    ),
+    'ROUTER_RESTART_DISABLED' => u.l(
+      'Remote restart is turned off in WashaSpot.',
+      'Kuanzisha ruta upya kwa mbali kumezimwa kwenye WashaSpot.',
+    ),
+    'ROUTER_RESTART_PERMISSION' => u.l(
+      'An installer must allow remote restart on this router.',
+      'Fundi anahitaji kuruhusu kuanzisha ruta hii upya kwa mbali.',
+    ),
+    'ROUTER_RESTART_PENDING' => u.l(
+      'Check the previous restart in Activity.',
+      'Kagua ombi la awali kwenye Shughuli.',
+    ),
+    'GUEST_NETWORK_REQUIRED' => u.l(
+      'Finish guest Wi-Fi setup for this router first.',
+      'Kamilisha usanidi wa Wi-Fi ya wageni kwenye ruta hii kwanza.',
+    ),
+    'ROUTER_READ_ONLY' => u.l(
+      'This router allows monitoring only.',
+      'Ruta hii inaruhusu ufuatiliaji pekee.',
+    ),
+    'ROUTER_CONNECTION_REQUIRED' || 'ROUTER_SERIAL_REQUIRED' => u.l(
+      'Check the router connection and registration.',
+      'Kagua muunganisho na usajili wa ruta.',
+    ),
+    'ROUTER_ACTION_GATEWAY_MISSING' => u.l(
+      'The router control service is not configured.',
+      'Huduma ya udhibiti wa ruta haijasanidiwa.',
+    ),
+    _ => AppStrings.of(context).text('routerControlsDisabled'),
+  };
+
   @override
   void initState() {
     super.initState();
@@ -139,7 +176,7 @@ class _ReviewState extends State<RouterActionReview> {
   }
 
   Future<void> _advanceApi(AppStrings strings) async {
-    if (_isWorking) return;
+    if (_isWorking || _blocked != null) return;
     if (widget.action == 'SHUTDOWN') {
       setState(() => _errorMessage = strings.text("routerDetailsUnavailable"));
       return;
@@ -164,6 +201,7 @@ class _ReviewState extends State<RouterActionReview> {
         if (mounted) {
           setState(() {
             _impactPreview = impact;
+            _blocked = impact.blockedReason;
           });
         }
       } else if (_apiRequestId == null) {
@@ -197,7 +235,21 @@ class _ReviewState extends State<RouterActionReview> {
     } on OwnerRepositoryException catch (error) {
       if (mounted) {
         setState(() {
-          if (error.apiCode == 'IMPACT_PREVIEW_STALE') {
+          if (_apiAction == null &&
+              const {
+                'ROUTER_INTEGRATION_DISABLED',
+                'ROUTER_READ_ONLY',
+                'ROUTER_ACTIONS_DISABLED',
+                'ROUTER_RESTART_DISABLED',
+                'ROUTER_RESTART_PENDING',
+                'ROUTER_SERIAL_REQUIRED',
+                'ROUTER_CONNECTION_REQUIRED',
+                'GUEST_NETWORK_REQUIRED',
+                'ROUTER_ACTION_GATEWAY_MISSING',
+                'OWNER_PERMISSION_DENIED',
+              }.contains(error.apiCode)) {
+            _blocked = error.apiCode;
+          } else if (error.apiCode == 'IMPACT_PREVIEW_STALE') {
             _impactPreview = null;
             _actionKey = null;
             _errorMessage = strings.text('impactPreviewExpired');
@@ -348,7 +400,9 @@ class _ReviewState extends State<RouterActionReview> {
                             : 'guestWifiPaused',
                       )
                     : failed
-                    ? t('routerActionFailedShort')
+                    ? _apiAction?.errorCode == 'ROUTER_RESTART_PERMISSION'
+                          ? _reason(u, 'ROUTER_RESTART_PERMISSION')
+                          : t('routerActionFailedShort')
                     : impact,
                 15,
                 u.muted,
@@ -390,6 +444,10 @@ class _ReviewState extends State<RouterActionReview> {
               ),
               warn: true,
             ),
+          if (_blocked != null) ...[
+            u.gap(14),
+            u.note(Icons.info_outline, _reason(u, _blocked!), warn: true),
+          ],
           if (_errorMessage != null || router.routerId == null) ...[
             u.gap(12),
             u.txt(
@@ -411,7 +469,24 @@ class _ReviewState extends State<RouterActionReview> {
               ic: sent ? Icons.refresh : icon,
               onPressed: _previewShutdown,
             ),
-          if (!off && router.routerId != null && !confirmed && !failed)
+          if (_blocked != null)
+            u.primary(
+              u.l('Check availability', 'Kagua upatikanaji'),
+              ic: Icons.refresh,
+              onPressed: () {
+                setState(() {
+                  _blocked = null;
+                  _impactPreview = null;
+                  _actionKey = null;
+                });
+                _advanceApi(AppStrings.read(context));
+              },
+            ),
+          if (_blocked == null &&
+              !off &&
+              router.routerId != null &&
+              !confirmed &&
+              !failed)
             u.primary(
               sent
                   ? u.check
