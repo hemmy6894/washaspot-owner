@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/data/owner_repositories.dart';
 import '../agent_layout.dart';
+import 'agent_commissions_page.dart';
 import 'agent_detail_page.dart';
 import 'invite_agent_page.dart';
 
@@ -216,6 +217,17 @@ class _AgentsPageState extends State<AgentsPage> {
         return ui.page(
           ui.agents,
           [
+            if (canViewCommissions(context)) ...[
+              ui.group([
+                ui.item(
+                  Icons.account_balance_wallet_outlined,
+                  ui.l('Agent commissions', 'Kamisheni za mawakala'),
+                  ui.l('Rates and balances', 'Viwango na salio'),
+                  onTap: () => _open(const AgentCommissionsPage()),
+                ),
+              ]),
+              ui.gap(14),
+            ],
             if (agents.isEmpty) ...[
               ui.gap(70),
               Center(child: ui.disc(Icons.group_add_outlined, d: 76, r: 38)),

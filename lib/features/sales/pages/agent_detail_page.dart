@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../../core/data/owner_repositories.dart';
 import '../agent_layout.dart';
+import 'agent_commissions_page.dart';
 
 class AgentDetailPage extends StatefulWidget {
   const AgentDetailPage({super.key, required this.agentId});
@@ -259,6 +260,22 @@ class _AgentDetailPageState extends State<AgentDetailPage> {
                 x: 15,
                 y: 13,
               ),
+            if (!a.invited && canViewCommissions(context)) ...[
+              ui.gap(14),
+              ui.group([
+                ui.item(
+                  Icons.account_balance_wallet_outlined,
+                  ui.l('Commissions', 'Kamisheni'),
+                  a.name,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => AgentCommissionsPage(agentId: a.agentId),
+                    ),
+                  ),
+                ),
+              ]),
+            ],
             ui.gap(22),
             ui.h(
               a.invited

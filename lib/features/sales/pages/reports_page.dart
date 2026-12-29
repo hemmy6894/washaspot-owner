@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/data/owner_repositories.dart';
+import '../../../app/app_controller.dart';
 import '../sales_display.dart';
+import 'scheduled_reports_page.dart';
 
 enum _Step { form, pending, ready, failed, expired }
 
@@ -158,6 +160,28 @@ class _ReportsState extends State<ReportsPage> {
       title,
       [
         if (form) ...[
+          if (context.watch<AppController>().owner?.roles.contains(
+                    'ACCOUNT_OWNER',
+                  ) ==
+                  true &&
+              context.read<ScheduleRepository?>() != null) ...[
+            u.group([
+              u.item(
+                Icons.schedule_send_outlined,
+                u.l('Scheduled reports', 'Ratiba za ripoti'),
+                u.l('Send reports by email', 'Tuma ripoti kwa barua pepe'),
+                onTap: busy
+                    ? null
+                    : () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ScheduledReportsPage(),
+                        ),
+                      ),
+              ),
+            ]),
+            u.gap(14),
+          ],
           u.info(
             Icons.insert_chart_outlined_rounded,
             u.sales,

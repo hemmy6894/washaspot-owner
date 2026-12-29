@@ -101,6 +101,14 @@ MultiProvider createOwnerApp({
         Provider<SalesRepository>.value(
           value: resolvedAuthRepository as SalesRepository,
         ),
+      if (resolvedAuthRepository is ApiOwnerRepository)
+        Provider<ScheduleRepository>.value(
+          value: resolvedAuthRepository.schedules,
+        ),
+      if (resolvedAuthRepository is ApiOwnerRepository)
+        Provider<CommissionRepository>.value(
+          value: resolvedAuthRepository.commissions,
+        ),
       if (resolvedAuthRepository is ReportRepository)
         Provider<ReportRepository>.value(
           value: resolvedAuthRepository as ReportRepository,

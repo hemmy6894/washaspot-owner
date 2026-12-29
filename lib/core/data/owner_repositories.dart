@@ -3,6 +3,9 @@ import 'dart:typed_data';
 
 import 'owner_api_client.dart';
 
+part 'report_schedules.dart';
+part 'agent_commissions.dart';
+
 class OwnerProfile {
   const OwnerProfile({
     required this.businessName,
@@ -2247,6 +2250,9 @@ class ApiOwnerRepository
         OwnerSettingsRepository,
         BandwidthRepository {
   ApiOwnerRepository(this._api);
+
+  late final schedules = ScheduleRepository(this);
+  late final commissions = CommissionRepository(this);
 
   final OwnerApiClient _api;
 
