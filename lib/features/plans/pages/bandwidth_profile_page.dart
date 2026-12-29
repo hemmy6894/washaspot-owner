@@ -1,21 +1,17 @@
+import '../plan_layout.dart';
+
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 
 class BandwidthProfilePage extends StatefulWidget {
-  const BandwidthProfilePage({super.key});
+  const BandwidthProfilePage({super.key, this.siteId});
+  final String? siteId;
 
   @override
   State<BandwidthProfilePage> createState() => _BandwidthProfilePageState();
@@ -42,7 +38,7 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
   String _createKey = _newKey();
   String? _errorKey;
   bool _busy = false;
-  bool _deploymentBlocked = false;
+  bool _rename = false;
   int _state = 0; // 0: page 21, 1: state 21A, 2: state 21B
 
   static String _newKey() =>
@@ -64,8 +60,10 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
     BandwidthRepository profiles,
     WifiPlanRepository plans,
   ) async => _BandwidthData(
-    await profiles.fetchBandwidthProfiles(),
-    await plans.fetchPlans(),
+    [...await profiles.fetchBandwidthProfiles()],
+    (await plans.fetchPlans())
+        .where((p) => widget.siteId == null || p.siteId == widget.siteId)
+        .toList(),
   );
 
   @override
@@ -85,6 +83,7 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
 
   void _chooseProfile(OwnerBandwidthProfile? profile) {
     setState(() {
+      _rename = false;
       _profile = profile;
       _name.text = profile?.name ?? '';
       _download.text = profile == null ? '' : _speed(profile.downloadKbps);
@@ -126,6 +125,16 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
                 _chooseProfile(null);
               },
             ),
+            if (_profile != null)
+              ListTile(
+                title: Text(
+                  PlanLayout(sheet).l('Rename profile', 'Badili jina la kasi'),
+                ),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  setState(() => _rename = true);
+                },
+              ),
             for (final profile in data.profiles)
               ListTile(
                 title: Text(profile.name),
@@ -231,6 +240,15 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
         throw const OwnerRepositoryException('invalidApiResponse');
       }
       // A failed preview must not cause a second profile create.
+      if (!mounted) return;
+      if (_profile != null && profile.profileId != _profile!.profileId) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      final items = _loaded?.profiles;
+      if (items != null) {
+        items.removeWhere((p) => p.profileId == profile!.profileId);
+        items.insert(0, profile);
+      }
       _profile = profile;
       _savedValues = values;
       final preview = await repository.previewBandwidthApplication(
@@ -245,7 +263,7 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
       if (mounted) {
         setState(() {
           _preview = preview;
-          _deploymentBlocked = false;
+          _rename = false;
           _state = 1;
         });
       }
@@ -300,314 +318,224 @@ class _BandwidthProfilePageState extends State<BandwidthProfilePage> {
     }
   }
 
-  void _selectTab(int index) {
-    if (_busy) return;
-    final app = context.read<AppController>();
-    Navigator.of(context).pop();
-    app.requestTab(index);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: strings.text(
-          _state == 0
-              ? 'bandwidthProfile'
-              : _state == 1
-              ? 'reviewDeployment'
-              : 'bandwidthDeployment',
-        ),
-        leading: BackButton(onPressed: _back),
-        showDivider: true,
-      ),
-      bottomNavigationBar: OwnerBottomNavigation(
-        selectedIndex: 2,
-        hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-        onDestinationSelected: _selectTab,
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-          child: FutureBuilder<_BandwidthData>(
-            future: _data,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                final error = snapshot.error;
-                return Column(
-                  children: [
-                    Text(
-                      strings.text(
-                        error is OwnerRepositoryException
-                            ? error.messageKey
-                            : 'bandwidthLoadFailed',
+    final u = PlanLayout(context), history = _state == 2, impact = _state == 1;
+    final historyLabel = u.l('Speed history', 'Historia ya kasi'),
+        review = u.l('Review speed', 'Kagua kasi'),
+        back = u.l('Back to profile', 'Rudi kwenye kasi');
+    final down = u.l('Download', 'Kupakua'), up = u.l('Upload', 'Kupakia');
+    return FutureBuilder<_BandwidthData>(
+      future: _data,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return u.page(u.speed, [
+            u.error(snap.error, retryAction: () => setState(_reload)),
+          ]);
+        }
+        if (!snap.hasData) return u.page(u.speed, [u.waiting()]);
+        final data = snap.data!;
+        _initialize(data);
+        final name = _profile?.name == 'Standard'
+            ? u.l('Standard', 'Kawaida')
+            : _profile?.name ?? u.strings.text('newProfile');
+        final plan = _plan?.name ?? '—', site = _plan?.siteName ?? '—';
+        final eligible = _preview?['eligible_router_ids'];
+        final pending =
+            _history.isNotEmpty && _history.first['status'] == 'REQUESTED';
+        Widget rateField(
+          String label,
+          TextEditingController ctrl,
+          IconData ic,
+        ) => Expanded(
+          child: u.input(
+            label,
+            ctrl,
+            ic,
+            suffix: 'Mbps',
+            enabled: !_busy,
+            keyboard: const TextInputType.numberWithOptions(decimal: true),
+          ),
+        );
+        return PopScope(
+          canPop: !_busy && _state == 0,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) _back();
+          },
+          child: u.page(
+            history
+                ? historyLabel
+                : impact
+                ? review
+                : u.speed,
+            [
+              u.marker(
+                history ? '$site  ·  $name' : site,
+                Icons.place_outlined,
+              ),
+              u.gap(20),
+              if (!history && !impact) ...[
+                u.selector(
+                  u.profile,
+                  name,
+                  Icons.speed_rounded,
+                  _busy ? null : () => _profileChoices(data),
+                ),
+                if (_profile == null || _rename)
+                  u.input(
+                    u.l('Profile name', 'Jina la kasi'),
+                    _name,
+                    Icons.edit_outlined,
+                    enabled: !_busy,
+                  ),
+                u.selector(
+                  u.plan,
+                  plan,
+                  Icons.wifi_rounded,
+                  _busy || data.plans.isEmpty ? null : () => _planChoices(data),
+                ),
+                u.lane([
+                  rateField(down, _download, Icons.south),
+                  u.sp(12),
+                  rateField(up, _upload, Icons.north),
+                ]),
+                u.note(
+                  Icons.info_outline_rounded,
+                  u.l(
+                    'These limits apply to each guest.',
+                    'Kasi hii ni kwa kila mgeni.',
+                  ),
+                ),
+              ] else ...[
+                if (_profile != null)
+                  u.box(
+                    u.lane([
+                      u.score(
+                        Icons.south_rounded,
+                        '${_speed(_profile!.downloadKbps)} Mbps',
+                        down,
+                      ),
+                      Container(width: 1, height: 55, color: u.border),
+                      u.score(
+                        Icons.north_rounded,
+                        '${_speed(_profile!.uploadKbps)} Mbps',
+                        up,
+                      ),
+                    ]),
+                    x: 10,
+                  ),
+                u.gap(21),
+                if (impact) ...[
+                  u.rows([
+                    (u.l('Profile', 'Aina'), name),
+                    (u.plan, plan),
+                    (
+                      u.l('Eligible routers', 'Ruta zinazofaa'),
+                      eligible is List ? eligible.length.toString() : '—',
+                    ),
+                  ]),
+                  u.gap(21),
+                  u.banner(
+                    Icons.info_outline,
+                    u.l('Preview only', 'Hakiki tu'),
+                    u.l(
+                      'Speed changes are unavailable on this router.',
+                      'Kasi haiwezi kubadilishwa kwenye ruta hii.',
+                    ),
+                    warn: true,
+                  ),
+                  if (_preview?['conflicts'] is List &&
+                      (_preview!['conflicts'] as List).isNotEmpty) ...[
+                    u.gap(12),
+                    u.note(
+                      Icons.info_outline,
+                      u.l(
+                        'Some routers are unavailable.',
+                        'Baadhi ya ruta hazipatikani.',
+                      ),
+                      warn: true,
+                    ),
+                  ],
+                ] else ...[
+                  u.h(u.l('Recent changes', 'Mabadiliko ya karibuni')),
+                  u.gap(11),
+                  if (_history.isEmpty)
+                    u.txt(u.strings.text('noAppliedStatusYet'), 15, u.muted)
+                  else
+                    u.group([
+                      for (final item in _history) _entry(u, plan, item),
+                    ]),
+                  if (pending) ...[
+                    u.gap(17),
+                    u.note(
+                      Icons.info_outline,
+                      u.l(
+                        'Waiting for the router to confirm.',
+                        'Tunasubiri uthibitisho wa ruta.',
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => setState(_reload),
-                      child: Text(strings.text('retry')),
-                    ),
                   ],
-                );
-              }
-              final data = snapshot.data!;
-              _initialize(data);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.zero,
-                      children: _state == 0
-                          ? _editWidgets(data, strings, theme)
-                          : _state == 1
-                          ? _reviewWidgets(strings)
-                          : _historyWidgets(strings),
-                    ),
-                  ),
-                  const Divider(height: 17),
-                  if (_errorKey case final error?) ...[
-                    Text(
-                      strings.text(error),
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  PrimaryButton(
-                    label: strings.text(
-                      _state == 0
-                          ? 'reviewDeployment'
-                          : _state == 1
-                          ? 'confirmDeployment'
-                          : 'checkStatus',
-                    ),
-                    isLoading: _busy,
-                    onPressed: _state == 0
-                        ? _review
-                        : _state == 1
-                        ? () => setState(() => _deploymentBlocked = true)
-                        : _openHistory,
-                  ),
-                  const SizedBox(height: 5),
-                  SecondaryTextButton(
-                    label: strings.text(
-                      _state == 0 ? 'viewPolicyHistory' : 'backToProfile',
-                    ),
-                    foregroundColor: context.ownerColors.accent,
-                    onPressed: _busy
-                        ? null
-                        : _state == 0
-                        ? _openHistory
-                        : _back,
-                  ),
                 ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _editWidgets(
-    _BandwidthData data,
-    AppStrings strings,
-    ThemeData theme,
-  ) => [
-    Text(
-      strings.text('bandwidthProfileHint'),
-      style: theme.textTheme.bodySmall,
-    ),
-    const SizedBox(height: 24),
-    Text(strings.text('profileName'), style: theme.textTheme.labelLarge),
-    const SizedBox(height: 6),
-    TextField(
-      controller: _name,
-      maxLength: 120,
-      decoration: InputDecoration(
-        counterText: '',
-        hintText: 'Standard',
-        suffixIcon: IconButton(
-          tooltip: strings.text('chooseProfile'),
-          onPressed: () => _profileChoices(data),
-          icon: const Icon(Icons.arrow_drop_down_rounded),
-        ),
-      ),
-    ),
-    const SizedBox(height: 12),
-    Text(strings.text('downloadUpload'), style: theme.textTheme.labelLarge),
-    const SizedBox(height: 6),
-    Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border.all(color: theme.colorScheme.outline),
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: _speedField(_download, '10')),
-          Text('/', style: theme.textTheme.bodyMedium),
-          Expanded(child: _speedField(_upload, '5')),
-        ],
-      ),
-    ),
-    const SizedBox(height: 14),
-    Semantics(
-      button: true,
-      label: strings.text('choosePlan'),
-      child: InkWell(
-        onTap: () => _planChoices(data),
-        borderRadius: BorderRadius.circular(15),
-        child: _BandwidthCard(
-          title: strings.text('reviewImpactTitle'),
-          detail: data.plans.isEmpty
-              ? strings.text('noPlansAvailable')
-              : strings.text('reviewImpactHint'),
-        ),
-      ),
-    ),
-  ];
-
-  Widget _speedField(TextEditingController controller, String hint) =>
-      TextField(
-        controller: controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        decoration: InputDecoration(
-          hintText: hint,
-          suffixText: 'Mbps',
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          fillColor: Colors.transparent,
-        ),
-      );
-
-  List<Widget> _reviewWidgets(AppStrings strings) => [
-    Text(
-      '${_profile?.name ?? _name.text} · ${_plan?.siteName ?? strings.text('locationNotReported')}',
-      style: Theme.of(context).textTheme.bodySmall,
-    ),
-    const SizedBox(height: 18),
-    _BandwidthCard(
-      title:
-          '${_speed(_profile?.downloadKbps ?? 0)} Mbps down · ${_speed(_profile?.uploadKbps ?? 0)} Mbps up',
-      detail: strings.text('appliesToEligibleRouters'),
-    ),
-    const SizedBox(height: 12),
-    NoticeCard(
-      title: strings.text('guestExpiryUnchanged'),
-      message: strings.text('appliedStatusAfterVerification'),
-      color: context.ownerColors.warning,
-      surface: context.ownerColors.warningSurface,
-      icon: null,
-      showAccentBar: true,
-    ),
-    if (_preview?['eligible_router_ids'] case final List<Object?> routers?) ...[
-      const SizedBox(height: 12),
-      Text('${strings.text('eligibleRouterCount')}: ${routers.length}'),
-    ],
-    for (final conflict
-        in (_preview?['conflicts'] as List<Object?>? ?? const [])
-            .whereType<Map<String, Object?>>())
-      Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(conflict['message']?.toString() ?? ''),
-      ),
-    if (_deploymentBlocked) ...[
-      const SizedBox(height: 12),
-      NoticeCard(
-        title: strings.text('deploymentUnavailableTitle'),
-        message: strings.text('bandwidthDeploymentUnavailable'),
-        color: context.ownerColors.danger,
-        surface: context.ownerColors.dangerSurface,
-        icon: null,
-        showAccentBar: true,
-      ),
-    ],
-  ];
-
-  List<Widget> _historyWidgets(AppStrings strings) => [
-    Text(
-      '${_profile?.name ?? strings.text('bandwidthProfile')} · ${_plan?.siteName ?? strings.text('locationNotReported')}',
-      style: Theme.of(context).textTheme.bodySmall,
-    ),
-    const SizedBox(height: 18),
-    if (_history.isEmpty || _history.first['is_previous'] == true)
-      NoticeCard(
-        title: strings.text('verificationPending'),
-        message: strings.text('noAppliedStatusYet'),
-        color: context.ownerColors.warning,
-        surface: context.ownerColors.warningSurface,
-        icon: null,
-        showAccentBar: true,
-      ),
-    for (final item in _history) ...[
-      const SizedBox(height: 12),
-      _BandwidthCard(
-        title: '${strings.text('previousUpdate')} · ${_historyDate(item)}',
-        detail: _historyDetail(item, strings),
-      ),
-    ],
-  ];
-
-  String _historyDate(Map<String, Object?> item) {
-    final stamp = DateTime.tryParse(
-      item['completed_at']?.toString() ??
-          item['requested_at']?.toString() ??
-          '',
-    );
-    if (stamp == null) return AppStrings.of(context).text('notReported');
-    final local = stamp.toLocal();
-    return '${local.day.toString().padLeft(2, '0')} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-  }
-
-  String _historyDetail(Map<String, Object?> item, AppStrings strings) {
-    final status = item['status']?.toString() ?? 'UNVERIFIED';
-    final label = switch (status) {
-      'CONFIRMED' => strings.text('bandwidthVerified'),
-      'REQUESTED' => strings.text('verificationPending'),
-      'FAILED' => strings.text('bandwidthFailed'),
-      _ => strings.text('bandwidthUnverified'),
-    };
-    final router = item['router_name']?.toString();
-    if (router == null || router.isEmpty) return label;
-    if (status == 'CONFIRMED') {
-      return strings
-          .text('bandwidthVerifiedOnRouter')
-          .replaceAll('{router}', router);
-    }
-    return '$label · $router';
-  }
-}
-
-class _BandwidthCard extends StatelessWidget {
-  const _BandwidthCard({required this.title, required this.detail});
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.titleSmall),
-              const SizedBox(height: 3),
-              Text(detail, style: theme.textTheme.bodySmall),
+              ],
+              if (_errorKey != null) u.issue(_errorKey!),
+            ],
+            onBack: _back,
+            actions: [
+              u.primary(
+                impact
+                    ? back
+                    : history
+                    ? u.check
+                    : review,
+                ic: history
+                    ? Icons.refresh
+                    : impact
+                    ? Icons.arrow_back
+                    : Icons.speed,
+                onPressed: impact
+                    ? _back
+                    : history
+                    ? _openHistory
+                    : _review,
+                loading: _busy,
+              ),
+              u.secondary(
+                history ? back : historyLabel,
+                onPressed: _busy
+                    ? null
+                    : history
+                    ? _back
+                    : _openHistory,
+              ),
             ],
           ),
-        ),
-      ),
+        );
+      },
+    );
+  }
+
+  Widget _entry(PlanLayout u, String plan, Map<String, Object?> entry) {
+    final state = entry['status'];
+    final date = DateTime.tryParse(
+      (entry['completed_at'] ?? entry['requested_at'] ?? '').toString(),
+    );
+    final (label, level) = switch (state) {
+      'CONFIRMED' => (u.l('Verified', 'Imethibitishwa'), 0),
+      'REQUESTED' => (u.l('Pending', 'Inasubiri'), 1),
+      'FAILED' => (u.l('Failed', 'Imeshindikana'), 2),
+      _ => (u.l('Unverified', 'Haijathibitishwa'), 1),
+    };
+    return u.item(
+      level == 0
+          ? Icons.done
+          : level == 1
+          ? Icons.schedule_rounded
+          : Icons.error_outline,
+      entry['router_name']?.toString() ?? plan,
+      u.when(date, time: true),
+      status: label,
+      level: level,
+      arrow: false,
     );
   }
 }

@@ -1,319 +1,134 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 import '../sales_display.dart';
-import '../widgets/sales_bottom_navigation.dart';
 import 'payment_detail_page.dart';
 
 class GuestPaymentActivityPage extends StatefulWidget {
   const GuestPaymentActivityPage({super.key});
-
   @override
-  State<GuestPaymentActivityPage> createState() =>
-      _GuestPaymentActivityPageState();
+  State<GuestPaymentActivityPage> createState() => _ActivityState();
 }
 
-class _GuestPaymentActivityPageState extends State<GuestPaymentActivityPage> {
-  String _filter = 'all';
-  String? _selectedSaleId;
-  late Future<OwnerSalesPage> _firstPage;
-  final List<OwnerGuestSale> _extraSales = [];
-  int _nextPage = 2;
-  bool? _hasMore;
-  bool _loadingMore = false;
-  String? _moreError;
-  int _requestGeneration = 0;
-
+class _ActivityState extends State<GuestPaymentActivityPage> {
+  static const filters = [null, 'CONFIRMED', 'PENDING', 'FAILED'];
+  int selected = 0, page = 0, revision = 0;
+  bool loading = false, more = false;
+  Object? failure;
+  final sales = <String, OwnerGuestSale>{};
   @override
   void initState() {
     super.initState();
-    _load();
+    load();
   }
 
-  void _load() {
-    _requestGeneration++;
-    final status = switch (_filter) {
-      'confirmed' => 'CONFIRMED',
-      'pending' => 'PENDING',
-      'failed' => 'FAILED',
-      'review' => 'RECONCILIATION_REQUIRED',
-      _ => null,
-    };
-    _extraSales.clear();
-    _nextPage = 2;
-    _hasMore = null;
-    _loadingMore = false;
-    _moreError = null;
-    _firstPage = context.read<SalesRepository>().fetchGuestSalesPage(
-      status: status,
-      page: 1,
-    );
-  }
-
-  Future<void> _loadMore() async {
-    if (_loadingMore) return;
-    final generation = _requestGeneration;
-    final repository = context.read<SalesRepository>();
+  Future<void> load({bool append = false, int? filter}) async {
+    if (append && (loading || !more)) return;
+    final request = ++revision;
     setState(() {
-      _loadingMore = true;
-      _moreError = null;
+      selected = filter ?? selected;
+      if (!append) {
+        page = 0;
+        sales.clear();
+        more = false;
+      }
+      loading = true;
+      failure = null;
     });
-    final status = switch (_filter) {
-      'confirmed' => 'CONFIRMED',
-      'pending' => 'PENDING',
-      'failed' => 'FAILED',
-      'review' => 'RECONCILIATION_REQUIRED',
-      _ => null,
-    };
     try {
-      final result = await repository.fetchGuestSalesPage(
-        status: status,
-        page: _nextPage,
+      final result = await context.read<SalesRepository>().fetchGuestSalesPage(
+        status: filters[selected],
+        page: page + 1,
       );
-      if (!mounted || generation != _requestGeneration) return;
+      if (!mounted || revision != request) return;
       setState(() {
-        _extraSales.addAll(result.sales);
-        _nextPage++;
-        _hasMore = result.hasMore;
+        for (final sale in result.sales) {
+          sales[sale.saleId] = sale;
+        }
+        page++;
+        more = result.hasMore;
+        loading = false;
       });
     } catch (error) {
-      if (mounted && generation == _requestGeneration) {
-        setState(
-          () => _moreError = error is OwnerRepositoryException
-              ? error.messageKey
-              : 'salesLoadFailed',
-        );
-      }
-    } finally {
-      if (mounted && generation == _requestGeneration) {
-        setState(() => _loadingMore = false);
-      }
+      if (!mounted || revision != request) return;
+      setState(() {
+        failure = error;
+        loading = false;
+        if (denied(error)) sales.clear();
+      });
     }
   }
 
-  List<OwnerGuestSale> _allSales(OwnerSalesPage? firstPage) => [
-    ...?firstPage?.sales,
-    ..._extraSales,
-  ];
-
-  void _reload() => setState(_load);
-
-  Future<void> _open(String saleId) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PaymentDetailPage(saleId: saleId),
-      ),
+  Future<void> open(String id) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => PaymentDetailPage(saleId: id)),
     );
-    if (mounted) _reload();
+    if (mounted) await load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: strings.text('paymentActivity'),
-        showDivider: true,
-      ),
-      bottomNavigationBar: const SalesBottomNavigation(),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-                children: [
-                  Text(
-                    '${strings.text('allSites')} · ${strings.text('recent')}',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      for (final filter in ['all', 'confirmed', 'pending']) ...[
-                        ChoiceChip(
-                          label: Text(
-                            strings.text(
-                              filter == 'pending' ? 'pendingFilter' : filter,
-                            ),
-                          ),
-                          labelStyle: theme.textTheme.labelSmall?.copyWith(
-                            color: _filter == filter
-                                ? context.ownerColors.accent
-                                : theme.colorScheme.onSurface,
-                          ),
-                          selectedColor:
-                              theme.colorScheme.surfaceContainerHighest,
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          showCheckmark: false,
-                          selected: _filter == filter,
-                          onSelected: (_) => setState(() {
-                            _filter = filter;
-                            _selectedSaleId = null;
-                            _load();
-                          }),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      PopupMenuButton<String>(
-                        tooltip: strings.text('filterByStatus'),
-                        icon: const Icon(Icons.more_horiz),
-                        onSelected: (filter) => setState(() {
-                          _filter = filter;
-                          _selectedSaleId = null;
-                          _load();
-                        }),
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'failed',
-                            child: Text(strings.text('failedFilter')),
-                          ),
-                          PopupMenuItem(
-                            value: 'review',
-                            child: Text(strings.text('paymentUnconfirmed')),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  FutureBuilder<OwnerSalesPage>(
-                    future: _firstPage,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const Card(
-                          child: ListTile(
-                            leading: CircularProgressIndicator(),
-                            title: Text('…'),
-                          ),
-                        );
-                      }
-                      if (snapshot.hasError) {
-                        return Card(
-                          child: ListTile(
-                            title: Text(saleReadError(snapshot.error, strings)),
-                            trailing: IconButton(
-                              onPressed: _reload,
-                              icon: const Icon(Icons.refresh),
-                            ),
-                          ),
-                        );
-                      }
-                      final sales = _allSales(snapshot.data);
-                      if (sales.isEmpty) {
-                        return Card(
-                          child: ListTile(
-                            title: Text(strings.text('noGuestSales')),
-                          ),
-                        );
-                      }
-                      return Column(
-                        children: [
-                          Card(
-                            margin: EdgeInsets.zero,
-                            child: Column(
-                              children: [
-                                for (
-                                  var index = 0;
-                                  index < sales.length;
-                                  index++
-                                ) ...[
-                                  if (index != 0)
-                                    Divider(
-                                      height: 1,
-                                      indent: 14,
-                                      endIndent: 14,
-                                      color: theme.colorScheme.outline,
-                                    ),
-                                  ListTile(
-                                    title: Text(
-                                      '${orderLabel(sales[index].saleId, strings)} · ${saleAmount(sales[index])}',
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    subtitle: Text(
-                                      '${saleStatusLabel(sales[index].status, strings)} · ${saleStatusHint(sales[index].status, strings)}',
-                                    ),
-                                    trailing: const Icon(
-                                      Icons.chevron_right_rounded,
-                                    ),
-                                    onTap: () {
-                                      setState(
-                                        () => _selectedSaleId =
-                                            sales[index].saleId,
-                                      );
-                                      _open(sales[index].saleId);
-                                    },
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if ((_hasMore ?? snapshot.data?.hasMore ?? false) ||
-                              _moreError != null) ...[
-                            const SizedBox(height: 8),
-                            if (_moreError != null)
-                              Text(
-                                strings.text(_moreError!),
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            TextButton(
-                              onPressed: _loadingMore ? null : _loadMore,
-                              child: Text(
-                                _loadingMore ? '…' : strings.text('loadMore'),
-                              ),
-                            ),
-                          ],
-                        ],
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: Column(
-                children: [
-                  FutureBuilder<OwnerSalesPage>(
-                    future: _firstPage,
-                    builder: (context, snapshot) {
-                      final sales = _allSales(snapshot.data);
-                      final selected =
-                          sales
-                              .where((sale) => sale.saleId == _selectedSaleId)
-                              .firstOrNull ??
-                          sales.firstOrNull;
-                      return PrimaryButton(
-                        label: strings.text('openSelectedPayment'),
-                        enabled: selected != null,
-                        onPressed: selected == null
-                            ? null
-                            : () => _open(selected.saleId),
-                      );
-                    },
-                  ),
-                  SecondaryTextButton(
-                    foregroundColor: context.ownerColors.accent,
-                    onPressed: () => Navigator.of(context).pop(),
-                    label: strings.text('backToSales'),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    final u = SalesLayout(context);
+    if (failure != null && sales.isEmpty) {
+      return u.block(failure, load, () => Navigator.maybePop(context));
+    }
+    final groups = <String, List<OwnerGuestSale>>{};
+    for (final sale in sales.values) {
+      (groups[u.day(sale)] ??= []).add(sale);
+    }
+    return u.page(
+      u.payments,
+      [
+        u.lane([
+          u.ico(Icons.place_outlined),
+          u.sp(7),
+          Expanded(child: u.txt(u.all, 15, u.muted)),
+          u.tap(
+            u.ico(Icons.refresh_rounded),
+            load,
+            label: u.l('Refresh', 'Onyesha upya'),
+          ),
+        ]),
+        u.gap(19),
+        u.pick(
+          [u.l('All', 'Yote'), for (final f in filters.skip(1)) u.label(f!)],
+          selected,
+          (i) => load(filter: i),
         ),
-      ),
+        u.gap(23),
+        for (final group in groups.entries) ...[
+          u.h(group.key),
+          u.gap(11),
+          u.group([
+            for (final sale in group.value)
+              u.transaction(sale, () => open(sale.saleId)),
+          ]),
+          u.gap(16),
+        ],
+        if (loading)
+          const Center(child: CircularProgressIndicator())
+        else if (sales.isEmpty)
+          u.box(u.txt(u.strings.text('noGuestSales'), 15, u.muted)),
+        if (selected == 2 && sales.isNotEmpty)
+          u.note(
+            Icons.schedule,
+            u.l(
+              'Pending payments are excluded from confirmed sales.',
+              'Malipo yanayosubiri hayajumuishwi kwenye mauzo yaliyothibitishwa.',
+            ),
+          ),
+        if (failure != null)
+          u.error(failure, retryAction: () => load(append: true)),
+      ],
+      actions: [
+        if (more && failure == null)
+          u.secondary(
+            u.l('Load more payments', 'Onyesha malipo zaidi'),
+            onPressed: loading ? null : () => load(append: true),
+          ),
+      ],
     );
   }
 }

@@ -1490,48 +1490,43 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('24-hour pass'));
       await tester.pumpAndSettle();
-      expect(find.text('24-hour Wi-Fi pass'), findsOneWidget);
-      expect(
-        find.text('Voucher or online payment · Standard bandwidth'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('24 hours from first successful sign-in'),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Back to Wi-Fi plans'),
-      );
+      expect(find.text('24-hour pass'), findsOneWidget);
+      expect(find.text('Standard'), findsOneWidget);
+      expect(find.text('First sign-in'), findsOneWidget);
+      await tester.tap(find.text('Back to plans'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Create a plan'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Preview and publish'),
-      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Review plan'));
       await tester.pumpAndSettle();
-      expect(find.text('Review Wi-Fi plan'), findsOneWidget);
+      expect(find.text('Review plan'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Publish plan'));
       await tester.pumpAndSettle();
       expect(find.text('Plan published'), findsWidgets);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Manage bandwidth profiles'));
+      await tester.ensureVisible(find.text('Speed settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Review deployment'));
+      await tester.tap(find.text('Speed settings'));
       await tester.pumpAndSettle();
-      expect(find.text('Guest access expiry is unchanged'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm deployment'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Review speed'));
       await tester.pumpAndSettle();
-      expect(find.text('Deployment unavailable'), findsOneWidget);
+      expect(find.text('Preview only'), findsOneWidget);
+      expect(find.text('Confirm deployment'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Speed changes are unavailable on this router.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Back to profile'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('View policy history'));
+      await tester.tap(find.text('Speed history'));
       await tester.pumpAndSettle();
-      expect(find.text('Verification pending'), findsOneWidget);
+      expect(find.text('Recent changes'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
       await tester.pumpAndSettle();
-      expect(find.text('Verification pending'), findsOneWidget);
+      expect(find.text('Recent changes'), findsOneWidget);
     },
   );
 
@@ -1556,40 +1551,41 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       await tester.tap(find.text('Create vouchers'));
       await tester.pumpAndSettle();
-      expect(find.text('Review and generate'), findsOneWidget);
-      await tester.tap(find.text('Review and generate'));
+      expect(find.text('Review 100 vouchers'), findsOneWidget);
+      await tester.tap(find.text('Review 100 vouchers'));
       await tester.pumpAndSettle();
       expect(find.text('DEMO1234'), findsOneWidget);
-      await tester.tap(find.text('Generate 100 vouchers'));
+      expect(find.text('Create 100 vouchers'), findsNothing);
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('private voucher provisioner'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Back to batch details'));
+      expect(find.textContaining('Issuing unavailable'), findsOneWidget);
+      await tester.tap(find.text('Edit batch'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Weekday batch'));
+      await tester.ensureVisible(find.text('100 issued'));
       await tester.pumpAndSettle();
-      expect(find.text('100 issued'), findsOneWidget);
-      await tester.tap(find.text('View unused codes'));
+      await tester.tap(find.text('100 issued'));
+      await tester.pumpAndSettle();
+      expect(find.text('100'), findsOneWidget);
+      await tester.ensureVisible(find.text('View codes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View codes'));
       await tester.pumpAndSettle();
       expect(find.text('FIXTURE-1'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Print or export existing batch'));
+      await tester.tap(find.text('Print or export'));
       await tester.pumpAndSettle();
-      expect(find.text('Print preview'), findsOneWidget);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Download printable PDF'),
-      );
+      expect(find.text('PDF  ·  A4'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Prepare PDF'));
       await tester.pumpAndSettle();
-      expect(find.text('Export status: READY'), findsOneWidget);
+      expect(find.text('PDF ready'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Review revocation of unused codes'));
+      await tester.ensureVisible(find.text('Cancel unused vouchers'));
       await tester.pumpAndSettle();
-      expect(find.text('Revoke unused codes?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm revocation'));
+      await tester.tap(find.text('Cancel unused vouchers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancel 69 unused vouchers?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Cancel 69 vouchers'));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Revocation request is pending'),
@@ -1621,41 +1617,44 @@ void main() {
       await tester.tap(find.text('Sales').last);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.widgetWithText(FilledButton, 'View and reconcile payments'),
+        find.text('See all'),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Order 104').first);
+      await tester.tap(find.textContaining('TZS 2,000').first);
       await tester.pumpAndSettle();
-      expect(find.text('Pending provider confirmation'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
       expect(find.textContaining('TZS 2,000'), findsWidgets);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.ensureVisible(find.text('Reports and exports').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Reports and exports').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Generate report'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Create report'));
       await tester.pumpAndSettle();
       expect(find.text('Preparing report'), findsWidgets);
       await tester.tap(
-        find.widgetWithText(FilledButton, 'Check export status'),
+        find.widgetWithText(FilledButton, 'Check status'),
       );
       await tester.pumpAndSettle();
       expect(find.text('Report ready'), findsWidgets);
       await tester.tap(find.text('Back to reports'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.tap(find.text('Back to sales'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Resellers and agents').last);
+      await tester.ensureVisible(find.text('Agents and resellers').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Agents and resellers').last);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.widgetWithText(FilledButton, 'Invite reseller or agent'),
+        find.widgetWithText(FilledButton, 'Invite an agent'),
       );
       await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'New Agent');
       await tester.enterText(find.byType(TextField).last, 'agent@example.test');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mikocheni').last);
@@ -1667,32 +1666,25 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agent 01'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Review assignments'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Edit assignments'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Save assignments'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Save changes'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Suspend agent'));
+      await tester.tap(find.text('Suspend access'));
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'This changes the agent account status. Existing sales history remains available.',
-        ),
-        findsOneWidget,
-      );
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      expect(find.text('Suspend Agent’s access?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Suspend access'));
       await tester.pumpAndSettle();
-      expect(
-        find.text(
-          'This changes the agent account status. Existing sales history remains available.',
-        ),
-        findsNothing,
-      );
+      expect(find.text('Restore access'), findsOneWidget);
     },
   );
 
   testWidgets(
     'owner settings cover roles, audit, templates, integrations, and branding',
     (tester) async {
+      tester.view.physicalSize = const Size(393, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final preferences = await SharedPreferences.getInstance();
       final appController = AppController(preferences)
         ..signIn(
@@ -1700,6 +1692,7 @@ void main() {
             businessName: 'Demo Networks',
             email: 'owner@example.test',
             initials: 'DN',
+            roles: ['ACCOUNT_OWNER'],
           ),
         );
       await tester.pumpWidget(
@@ -1711,69 +1704,63 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       await tester.tap(find.text('More').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Business').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Business branding'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Edit brand assets'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Save and preview'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Review branding changes'),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Publish branding'));
-      await tester.pumpAndSettle();
-      expect(find.text('Guest portal updated'), findsWidgets);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('People and permissions'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Review changes'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirm roles'));
-      await tester.pumpAndSettle();
-      expect(find.text('Permissions updated'), findsWidgets);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Audit and activity'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Guest Wi-Fi paused'));
-      await tester.pumpAndSettle();
-      expect(find.text('Audit event'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      if (find.text('Business settings').evaluate().isEmpty) {
-        await tester.tap(find.text('Business').last);
+      Future<void> tapSetting(String text) async {
+        final target = find.text(text).last;
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('SMS and email templates'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('Pass receipt'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Save draft'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Preview with test data'),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Publish version'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'View published versions'),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Template versions'), findsOneWidget);
+      Future<void> back() async {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+
+      await tapSetting('Business settings');
+      await tapSetting('Portal branding');
+      await tapSetting('Edit branding');
+      await tapSetting('Save draft');
+      expect(find.text('Portal preview'), findsOneWidget);
+      await tapSetting('Publish');
+      await tapSetting('Cancel');
+      await tapSetting('Publish');
+      await tapSetting('Publish');
+      expect(find.text('Branding published'), findsOneWidget);
+      await back();
+
+      await tapSetting('Roles and permissions');
+      await tapSetting('staff@example.test');
+      await tapSetting('Network operator');
+      await tapSetting('Review changes');
+      expect(find.text('Removing'), findsOneWidget);
+      await tapSetting('Save changes');
+      expect(find.text('Roles updated'), findsOneWidget);
+      await tapSetting('View team');
+      await back();
+
+      await tapSetting('Activity log');
+      await tapSetting('Guest Wi-Fi paused');
+      expect(find.text('Activity details'), findsOneWidget);
+      await back();
+      await back();
+
+      await tapSetting('Message templates');
+      await tapSetting('Pass receipt');
+      await tapSetting('Save draft');
+      expect(find.text('No message has been sent.'), findsOneWidget);
+      await tapSetting('Publish');
+      await tapSetting('Publish');
+      await tapSetting('Version history');
+      expect(find.text('Version 3'), findsOneWidget);
     },
   );
 
   testWidgets('integrations show approved scopes without credential values', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(393, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final preferences = await SharedPreferences.getInstance();
     final appController = AppController(preferences)
       ..signIn(
@@ -1792,9 +1779,11 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
     await tester.tap(find.text('More').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Business').last);
+    await tester.tap(find.text('Business settings').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Integrations and API'));
+    await tester.ensureVisible(find.text('Integrations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Integrations'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reporting client'));
     await tester.pumpAndSettle();

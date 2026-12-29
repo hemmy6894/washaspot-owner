@@ -229,6 +229,7 @@ class OwnerLayout {
     List<Widget> body, {
     List<Widget> actions = const [],
     VoidCallback? onBack,
+    Widget? trailing,
   }) => Scaffold(
     body: SafeArea(
       child: Column(
@@ -240,6 +241,7 @@ class OwnerLayout {
               BackButton(onPressed: onBack, color: ink),
               sp(4),
               Expanded(child: fit(txt(title, 24, ink, heavy))),
+              ?trailing,
             ]),
             8,
           ),

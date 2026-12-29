@@ -1,91 +1,56 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../app/app_controller.dart';
-import '../../app/app_strings.dart';
-import '../../shared/widgets/owner_app_bar.dart';
-import '../../shared/widgets/notice_card.dart';
-import '../../shared/widgets/primary_button.dart';
+import 'settings_layout.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
-
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
     final app = context.watch<AppController>();
-    final theme = Theme.of(context);
-    final options = <ThemeMode, String>{
-      ThemeMode.system: strings.text('system'),
-      ThemeMode.light: strings.text('light'),
-      ThemeMode.dark: strings.text('dark'),
-    };
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('settings')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-        children: [
-          Text(strings.text('appearance'), style: theme.textTheme.titleMedium),
-          const SizedBox(height: 7),
-          Card(
-            child: RadioGroup<ThemeMode>(
-              groupValue: app.themeMode,
-              onChanged: (value) {
-                if (value != null) {
-                  app.setThemeMode(value);
-                }
-              },
-              child: Column(
-                children: options.entries
-                    .map(
-                      (entry) => RadioListTile<ThemeMode>(
-                        value: entry.key,
-                        title: Text(entry.value),
-                      ),
-                    )
-                    .toList(),
-              ),
+    final u = SettingsLayout(context);
+    return u.page(u.look, [
+      u.h(u.l('Appearance', 'Mwonekano')),
+      u.gap(11),
+      u.group([
+        for (final (mode, icon, label) in [
+          (
+            ThemeMode.system,
+            Icons.brightness_auto_outlined,
+            u.l('Use device settings', 'Fuata kifaa'),
+          ),
+          (ThemeMode.light, Icons.light_mode_outlined, u.l('Light', 'Angavu')),
+          (ThemeMode.dark, Icons.dark_mode_outlined, u.l('Dark', 'Giza')),
+        ])
+          u.tap(
+            Semantics(
+              checked: app.themeMode == mode,
+              child: u.choice(icon, label, app.themeMode == mode),
             ),
+            () => app.setThemeMode(mode),
           ),
-          const SizedBox(height: 17),
-          Text(strings.text('language'), style: theme.textTheme.titleMedium),
-          const SizedBox(height: 7),
-          Card(
-            child: RadioGroup<String>(
-              groupValue: app.languageCode,
-              onChanged: (value) {
-                if (value != null) {
-                  app.setLanguageCode(value);
-                }
-              },
-              child: Column(
-                children: [
-                  RadioListTile<String>(
-                    value: 'en',
-                    title: Text(strings.text('english')),
-                  ),
-                  RadioListTile<String>(
-                    value: 'sw',
-                    title: Text(strings.text('kiswahili')),
-                  ),
-                ],
-              ),
+      ]),
+      u.gap(24),
+      u.h(u.l('Language', 'Lugha')),
+      u.gap(11),
+      u.group([
+        for (final (lang, icon, label) in [
+          ('en', Icons.language_rounded, 'English'),
+          ('sw', Icons.translate_rounded, 'Kiswahili'),
+        ])
+          u.tap(
+            Semantics(
+              checked: app.languageCode == lang,
+              child: u.choice(icon, label, app.languageCode == lang),
             ),
+            () => app.setLanguageCode(lang),
           ),
-          const SizedBox(height: 15),
-          NoticeCard(
-            title: strings.text('fixtureMode'),
-            message: strings.text('sampleData'),
-            color: theme.colorScheme.secondary,
-            surface: theme.colorScheme.surfaceContainerHighest,
-          ),
-          const SizedBox(height: 12),
-          PrimaryButton(
-            label: strings.text('backToDashboard'),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
+      ]),
+      u.gap(20),
+      u.note(
+        Icons.check_circle_outline_rounded,
+        u.l('Changes apply immediately.', 'Mabadiliko yanaanza mara moja.'),
       ),
-    );
+    ]);
   }
 }

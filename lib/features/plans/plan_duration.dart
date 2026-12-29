@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_strings.dart';
+import 'plan_layout.dart';
 
 enum PlanUnit {
   minute(60),
@@ -37,6 +38,10 @@ class PlanDuration {
       final duration = PlanDuration(seconds ~/ unit.seconds, unit);
       if (name != null && duration.matchesName(name)) return duration;
       largest ??= duration;
+    }
+    // Match the 24-hour default on create when a custom name carries no unit.
+    if (seconds == PlanUnit.day.seconds && name != null) {
+      return const PlanDuration(24, PlanUnit.hour);
     }
     return largest!;
   }
@@ -80,21 +85,24 @@ class PlanDurationFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = AppStrings.of(context);
     final theme = Theme.of(context);
+    final u = PlanLayout(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        u.txt(u.duration, 14, u.ink, bold),
+        u.gap(7),
         Row(
           children: [
-            Expanded(
-              flex: 4,
+            SizedBox(
+              width: 81,
               child: TextFormField(
                 key: const ValueKey('bundle-count'),
                 initialValue: value.count.toString(),
                 enabled: enabled,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: strings.text('duration'),
-                ),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, fontWeight: bold, color: u.ink),
+                decoration: u.decoration(),
                 onChanged: (text) {
                   final count = RegExp(r'^[0-9]{1,8}$').hasMatch(text)
                       ? int.parse(text)
@@ -105,14 +113,13 @@ class PlanDurationFields extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Expanded(
-              flex: 6,
               child: DropdownButtonFormField<PlanUnit>(
                 key: const ValueKey('bundle-unit'),
                 initialValue: value.unit,
+                icon: u.dropdownIcon,
+                style: TextStyle(fontSize: 16, color: u.ink, fontWeight: reg),
                 isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: strings.text('durationUnit'),
-                ),
+                decoration: u.decoration(Icons.schedule),
                 items: [
                   for (final unit in PlanUnit.values)
                     if (unit != PlanUnit.second || allowSeconds)
@@ -132,6 +139,13 @@ class PlanDurationFields extends StatelessWidget {
             ),
           ],
         ),
+        u.gap(9),
+        u.txt(
+          u.l('Minutes, hours, days or months', 'Dakika, saa, siku au miezi'),
+          13,
+          u.muted,
+          reg,
+        ),
         if (value.unit == PlanUnit.month)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -150,6 +164,7 @@ class PlanDurationFields extends StatelessWidget {
               ),
             ),
           ),
+        u.gap(17),
       ],
     );
   }

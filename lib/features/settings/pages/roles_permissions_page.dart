@@ -1,108 +1,280 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
+import '../settings_layout.dart';
+
+import 'package:flutter/foundation.dart' show setEquals;
+
 import 'audit_activity_page.dart';
 
 class RolesPermissionsPage extends StatefulWidget {
   const RolesPermissionsPage({super.key});
   @override
-  State<RolesPermissionsPage> createState() => _RolesPermissionsPageState();
+  State<RolesPermissionsPage> createState() => _Team();
 }
 
-class _RolesPermissionsPageState extends State<RolesPermissionsPage> {
-  late Future<(List<Map<String, Object?>>, List<Map<String, Object?>>)> _data;
-  Map<String, Object?>? _member;
-  bool _updated = false;
-  bool _busy = false;
-  String? _error;
-  String? _invitationNotice;
-  final Set<String> _selectedRoles = {};
-
-  @override
-  void initState() { super.initState(); _load(); }
-  void _load() {
-    final repository = context.read<OwnerSettingsRepository>();
-    _data = Future.wait([repository.fetchRoles(), repository.fetchMembers()]).then((result) => (result[0], result[1]));
+class _Team extends State<RolesPermissionsPage> {
+  Future<(List<RecordData>, List<RecordData>)>? data;
+  Future<(List<RecordData>, List<RecordData>)> read() async {
+    final repo = context.read<OwnerSettingsRepository>();
+    final values = await Future.wait([repo.fetchRoles(), repo.fetchMembers()]);
+    return (values.first, values.last);
   }
 
-  String _roleName(String code, AppStrings strings) => switch (code) {
-    'ACCOUNT_OWNER' => strings.text('accountOwner'),
-    'NETWORK_OPERATOR' => strings.text('networkOperator'),
-    'SALES_AGENT' => strings.text('salesAgentRole'),
-    _ => code,
-  };
+  void refresh() => setState(() {
+    data = null;
+  });
+  Future<void> edit(List<String> options, [RecordData? person]) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => _Roles(options, person)),
+    );
+    if (mounted && changed == true) refresh();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Scaffold(appBar: OwnerAppBar(title: strings.text('rolesPermissions')), body: SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 18), child: FutureBuilder<(List<Map<String, Object?>>, List<Map<String, Object?>>)>(future: _data, builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-      if (snapshot.hasError || snapshot.data == null) return Center(child: Text(strings.text('rolesLoadFailed')));
-      final roles = snapshot.data!.$1;
-      final members = snapshot.data!.$2;
-      _member ??= members.where((item) => item['status'] == 'ACTIVE').firstOrNull;
-      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: ListView(children: [
-          Text(strings.text('scopeAccessByRole'), style: theme.textTheme.bodySmall),
-          const SizedBox(height: 12),
-          for (final role in roles) Card(child: ListTile(title: Text(_roleName(role['code']?.toString() ?? '', strings)), subtitle: Text((role['permissions'] as List<Object?>? ?? const []).map((item) => item.toString()).join(' · ')))),
-          const SizedBox(height: 10),
-          Text(strings.text('staffAssignment'), style: theme.textTheme.titleSmall),
-          if (_member != null) Text('${_member!['email']} · ${(_member!['roles'] as List<Object?>? ?? const []).map((code) => _roleName(code.toString(), strings)).join(' · ')}'),
-          if (_member == null) Text(strings.text('noMembers')),
-          if (_updated) ...[const SizedBox(height: 14), NoticeCard(title: strings.text('permissionsUpdated'), message: strings.text('bothRolesAssigned'), color: theme.colorScheme.primary, surface: theme.colorScheme.surfaceContainerHighest)],
-          if (_invitationNotice != null) ...[const SizedBox(height: 14), NoticeCard(title: strings.text('invitationSent'), message: _invitationNotice!, color: theme.colorScheme.primary, surface: theme.colorScheme.surfaceContainerHighest)],
-          if (_error != null) Text(_error!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
-        ])),
-        PrimaryButton(label: _busy ? strings.text('loading') : strings.text(_updated ? 'openAuditLog' : 'reviewChanges'), onPressed: _busy || _member == null ? null : _updated ? () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const AuditActivityPage())) : () => _reviewChanges(strings)),
-        OutlinedButton(onPressed: _busy ? null : () => _inviteMember(strings), child: Text(strings.text('inviteTeamMember'))),
-        Center(child: TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(strings.text(_updated ? 'backToPeopleControls' : 'backToEdit')))),
-      ]);
-    }))));
+    final u = SettingsLayout(context);
+    return u.load(u.roles, data ??= read(), refresh, (value) {
+      final people = value.$2;
+      final codes = value.$1.map((e) => e['code']).whereType<String>().toList();
+      final count = people.length;
+      return u.page(
+        u.roles,
+        [
+          u.summary(
+            Icons.storefront_outlined,
+            u.brand,
+            u.l('$count team member${count == 1 ? "" : "s"}', 'Watu $count'),
+          ),
+          u.gap(22),
+          u.h(u.l('Team members', 'Wafanyakazi')),
+          u.gap(10),
+          if (people.isEmpty)
+            u.note(Icons.people_outline, u.empty)
+          else
+            u.group([
+              for (final m in people)
+                u.item(
+                  settingStrings(m['roles']).contains('ACCOUNT_OWNER')
+                      ? Icons.manage_accounts_outlined
+                      : Icons.person_outline_rounded,
+                  m['email'] as String? ?? u.unavailable,
+                  settingStrings(m['roles']).map(u.role).join(' · '),
+                  status: u.status(m['status'] as String?),
+                  level: m['status'] == 'ACTIVE' ? 0 : 1,
+                  arrow: m['status'] == 'ACTIVE' && u.canManage,
+                  onTap: m['status'] == 'ACTIVE' && u.canManage
+                      ? () => edit(codes, m)
+                      : null,
+                ),
+            ]),
+          u.gap(16),
+          u.group([
+            u.link(
+              Icons.history_rounded,
+              u.activity,
+              const AuditActivityPage(),
+            ),
+          ]),
+        ],
+        actions: [
+          if (u.canManage)
+            u.primary(
+              u.l('Invite a member', 'Alika mfanyakazi'),
+              ic: Icons.person_add_alt_1_rounded,
+              onPressed: codes.isEmpty ? null : () => edit(codes),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+class _Roles extends StatefulWidget {
+  const _Roles(this.options, this.person);
+  final List<String> options;
+  final RecordData? person;
+  @override
+  State<_Roles> createState() => _Edit();
+}
+
+class _Edit extends State<_Roles> {
+  late final email = TextEditingController(
+    text: widget.person?['email'] as String?,
+  );
+  late final before = settingStrings(widget.person?['roles']).toSet();
+  late final selected = {...before};
+  bool busy = false, done = false;
+  Object? error;
+  String? previous;
+  String key = settingsKey();
+  bool get invite => widget.person == null;
+  @override
+  void initState() {
+    super.initState();
+    email.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
-  void _reviewChanges(AppStrings strings) {
-    final current = (_member?['roles'] as List<Object?>? ?? const []).map((role) => role.toString()).toSet();
-    _selectedRoles..clear()..addAll(current.where((role) => role != 'ACCOUNT_OWNER'));
-    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) => SafeArea(child: Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 22), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(strings.text('reviewRoleChanges'), style: Theme.of(context).textTheme.titleLarge),
-      for (final role in ['NETWORK_OPERATOR', 'SALES_AGENT']) CheckboxListTile(value: _selectedRoles.contains(role), onChanged: (value) => setSheetState(() { if (value == true) { _selectedRoles.add(role); } else { _selectedRoles.remove(role); } }), title: Text(_roleName(role, strings)), contentPadding: EdgeInsets.zero),
-      PrimaryButton(label: _busy ? strings.text('loading') : strings.text('confirmRoles'), onPressed: _busy ? null : () async {
-        setState(() { _busy = true; _error = null; });
-        try {
-          final updated = await context.read<OwnerSettingsRepository>().updateMember(memberId: _member!['member_id'].toString(), roles: _selectedRoles.toList(), status: 'ACTIVE');
-          if (mounted) setState(() { _member = updated; _updated = true; });
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-        } catch (_) { if (mounted) setState(() => _error = strings.text('rolesSaveFailed')); }
-        finally { if (mounted) setState(() => _busy = false); }
-      }),
-      Center(child: TextButton(onPressed: () => Navigator.of(sheetContext).pop(), child: Text(strings.text('backToEdit')))),
-    ])))));
+  @override
+  void dispose() {
+    email.dispose();
+    super.dispose();
   }
 
-  void _inviteMember(AppStrings strings) {
-    final email = TextEditingController();
-    final selectedRoles = <String>{'SALES_AGENT'};
-    final invitationSheet = showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) => SafeArea(child: Padding(padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.viewInsetsOf(context).bottom + 22), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(strings.text('inviteTeamMember'), style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 12),
-      TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: strings.text('emailAddress'))),
-      for (final role in ['NETWORK_OPERATOR', 'SALES_AGENT']) CheckboxListTile(value: selectedRoles.contains(role), onChanged: (value) => setSheetState(() { if (value == true) { selectedRoles.add(role); } else { selectedRoles.remove(role); } }), title: Text(_roleName(role, strings)), contentPadding: EdgeInsets.zero),
-      PrimaryButton(label: strings.text('sendInvitation'), onPressed: () async {
-        if (!email.text.contains('@') || selectedRoles.isEmpty) { setState(() => _error = strings.text('agentFormInvalid')); return; }
-        try {
-          final result = await context.read<OwnerSettingsRepository>().inviteMember(email: email.text.trim(), roles: selectedRoles.toList());
-          if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-          if (mounted && result['status'] == 'INVITED') setState(() => _invitationNotice = '${result['email']} · ${result['status']}');
-        } catch (_) { if (mounted) setState(() => _error = strings.text('rolesSaveFailed')); }
-      }),
-    ])))));
-    invitationSheet.whenComplete(email.dispose);
+  Future<void> review(SettingsLayout u) async {
+    final address = email.text.trim().toLowerCase();
+    String labels(Set<String> codes) => codes.map(u.role).join(' · ');
+    final added = selected.difference(before),
+        removed = before.difference(selected);
+    if (busy || selected.isEmpty) return;
+    final ok = await u.confirm(
+      u.l('Review roles', 'Kagua majukumu'),
+      address,
+      action: invite ? u.l('Send invitation', 'Tuma mwaliko') : u.save,
+      body: [
+        u.group([
+          if (!invite) u.detail(u.l('Current', 'Sasa'), labels(before)),
+          if (added.isNotEmpty)
+            u.detail(u.l('Adding', 'Inaongezwa'), labels(added)),
+          if (removed.isNotEmpty)
+            u.detail(u.l('Removing', 'Inaondolewa'), labels(removed)),
+        ]),
+      ],
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final repo = context.read<OwnerSettingsRepository>();
+      final roles = selected.toList()..sort();
+      final signature = '$address:$roles';
+      if (previous != signature) key = settingsKey();
+      previous = signature;
+      final result = invite
+          ? await repo.inviteMember(
+              email: address,
+              roles: roles,
+              idempotencyKey: key,
+            )
+          : await repo.updateMember(
+              memberId: widget.person!['member_id'] as String,
+              roles: roles,
+            );
+      requireReply(
+        result['member_id'] is String &&
+            setEquals(settingStrings(result['roles']).toSet(), selected) &&
+            (invite
+                ? result['email'] == address && result['status'] == 'INVITED'
+                : result['member_id'] == widget.person!['member_id'] &&
+                      result['status'] == 'ACTIVE'),
+      );
+      done = true;
+    } catch (e) {
+      error = e;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = SettingsLayout(context);
+    final valid =
+        selected.isNotEmpty &&
+        (invite
+            ? RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.text.trim())
+            : !setEquals(before, selected));
+    void back() => Navigator.pop(context, done);
+    return PopScope(
+      canPop: !busy,
+      child: u.page(
+        invite
+            ? u.l('Invite a member', 'Alika mfanyakazi')
+            : u.l('Edit roles', 'Hariri majukumu'),
+        [
+          if (done) ...[
+            u.banner(
+              Icons.check_rounded,
+              invite
+                  ? u.l('Invitation pending', 'Mwaliko unasubiri')
+                  : u.l('Roles updated', 'Majukumu yamebadilishwa'),
+              email.text,
+            ),
+            u.gap(15),
+          ],
+          if (error != null) u.warning(error),
+          if (invite)
+            u.field(
+              u.l('Email', 'Barua pepe'),
+              email,
+              enabled: !busy && !done,
+              keyboardType: TextInputType.emailAddress,
+            )
+          else
+            u.summary(
+              Icons.person_outline_rounded,
+              widget.person!['name'] as String? ??
+                  u.l('Team member', 'Mfanyakazi'),
+              email.text,
+            ),
+          u.gap(23),
+          u.h(u.roles),
+          u.gap(11),
+          u.group([
+            for (final code in widget.options)
+              if (code != 'ACCOUNT_OWNER' || !invite)
+                u.tap(
+                  u.choice(
+                    switch (code) {
+                      'ACCOUNT_OWNER' => Icons.manage_accounts_outlined,
+                      'NETWORK_OPERATOR' => Icons.router_outlined,
+                      _ => Icons.sell_outlined,
+                    },
+                    u.role(code),
+                    selected.contains(code),
+                    multi: true,
+                    sub: switch (code) {
+                      'ACCOUNT_OWNER' => u.l(
+                        'All business settings',
+                        'Mipangilio yote ya biashara',
+                      ),
+                      'NETWORK_OPERATOR' => u.l(
+                        'Locations and routers',
+                        'Maeneo na ruta',
+                      ),
+                      _ => u.l('Sales and vouchers', 'Mauzo na vocha'),
+                    },
+                  ),
+                  busy || done || code == 'ACCOUNT_OWNER'
+                      ? null
+                      : () => setState(() {
+                          if (!selected.remove(code)) selected.add(code);
+                        }),
+                ),
+          ]),
+        ],
+        onBack: back,
+        actions: [
+          u.primary(
+            done
+                ? u.l('View team', 'Ona timu')
+                : u.l('Review changes', 'Kagua mabadiliko'),
+            ic: Icons.check_rounded,
+            loading: busy,
+            onPressed: done
+                ? back
+                : valid && !busy
+                ? () => review(u)
+                : null,
+          ),
+          if (!done) u.secondary(u.cancel, onPressed: busy ? null : back),
+        ],
+      ),
+    );
   }
 }

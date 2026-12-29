@@ -4,293 +4,275 @@ import 'package:file_saver/file_saver.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
+import '../sales_display.dart';
 
-enum _ReportState { form, processing, ready, failed, expired }
+enum _Step { form, pending, ready, failed, expired }
 
 class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key});
-
   @override
-  State<ReportsPage> createState() => _ReportsPageState();
+  State<ReportsPage> createState() => _ReportsState();
 }
 
-class _ReportsPageState extends State<ReportsPage> {
-  _ReportState _state = _ReportState.form;
-  String _format = 'CSV';
-  String? _exportId;
-  OwnerReportExport? _export;
-  String? _error;
-  bool _busy = false;
-
-  String get _idempotencyKey =>
-      'report-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 32)}';
-
-  Future<void> _create() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final now = DateTime.now().toUtc();
-    final from = DateTime.utc(now.year, now.month, 1).toIso8601String();
-    final to = DateTime.utc(
-      now.year,
-      now.month + 1,
-      1,
-    ).subtract(const Duration(microseconds: 1)).toIso8601String();
-    try {
-      final result = await context
-          .read<ReportRepository>()
-          .createGuestSalesExport(
-            from: from,
-            to: to,
-            format: _format,
-            idempotencyKey: _idempotencyKey,
-          );
-      if (!mounted) return;
-      setState(() {
-        _exportId = result.exportId;
-        _export = result;
-        _state = _stateFor(result.status);
-      });
-    } on OwnerRepositoryException catch (error) {
-      if (mounted) {
-        setState(() {
-          _state = _ReportState.failed;
-          _error = AppStrings.of(context).text(error.messageKey);
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _state = _ReportState.failed;
-          _error = AppStrings.of(context).text('reportRequestFailed');
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+class _ReportsState extends State<ReportsPage> {
+  String format = 'PDF';
+  String? key, error;
+  OwnerReportExport? export;
+  bool busy = false;
+  _Step step = _Step.form;
+  String _newKey() {
+    final random = Random.secure();
+    return 'report-${List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
   }
 
-  Future<void> _checkStatus() async {
-    final id = _exportId;
-    if (id == null) return;
+  void review() {
     setState(() {
-      _busy = true;
-      _error = null;
+      if (export != null) key = null;
+      export = null;
+      step = _Step.form;
+      error = null;
     });
-    try {
-      final result = await context.read<ReportRepository>().fetchReportExport(
-        id,
-      );
-      if (!mounted) return;
-      setState(() {
-        _state = _stateFor(result.status);
-        _export = result;
-      });
-    } on OwnerRepositoryException catch (error) {
-      if (mounted) {
-        setState(() {
-          _state = error.apiCode == 'EXPORT_EXPIRED'
-              ? _ReportState.expired
-              : _ReportState.failed;
-          _error = AppStrings.of(context).text(error.messageKey);
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _state = _ReportState.failed;
-          _error = AppStrings.of(context).text('reportRequestFailed');
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
-  Future<void> _download(OwnerReportExport export) async {
+  void accept(OwnerReportExport result) {
+    if (result.exportId.isEmpty ||
+        result.format != format ||
+        (export != null && result.exportId != export!.exportId)) {
+      throw const OwnerRepositoryException('reportRequestFailed');
+    }
+    export = result;
+    step = switch (result.status) {
+      'PENDING' => _Step.pending,
+      'READY'
+          when result.downloadPath ==
+              '/api/v1/owner/reports/exports/${result.exportId}/download' =>
+        _Step.ready,
+      'EXPIRED' => _Step.expired,
+      _ => _Step.failed,
+    };
+  }
+
+  Future<void> run() async {
+    if (busy) return;
+    if (step == _Step.failed || step == _Step.expired) {
+      review();
+      return;
+    }
+    final repo = context.read<ReportRepository>();
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
-      final bytes = await context.read<ReportRepository>().downloadReportExport(
-        export,
-      );
-      await FileSaver.instance.saveFile(
-        name: 'WashaSpot-guest-sales-${export.exportId}',
-        bytes: bytes,
-        fileExtension: export.format.toLowerCase(),
-        mimeType: export.format == 'CSV' ? MimeType.csv : MimeType.pdf,
-      );
-    } on OwnerRepositoryException catch (error) {
-      if (mounted) {
-        setState(() {
-          _state = error.apiCode == 'EXPORT_EXPIRED'
-              ? _ReportState.expired
-              : _ReportState.failed;
-          _error = AppStrings.of(context).text(error.messageKey);
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = AppStrings.of(context).text('reportDownloadFailed'),
+      if (step == _Step.form) {
+        key ??= _newKey();
+        final result = await repo.createGuestSalesExport(
+          format: format,
+          idempotencyKey: key!,
+        );
+        if (mounted) accept(result);
+      } else if (step == _Step.pending) {
+        final result = await repo.fetchReportExport(export!.exportId);
+        if (mounted) accept(result);
+      } else {
+        final file = export!;
+        final bytes = await repo.downloadReportExport(file);
+        if (!mounted) return;
+        if (bytes.isEmpty) {
+          throw const OwnerRepositoryException('reportDownloadFailed');
+        }
+        await FileSaver.instance.saveFile(
+          name: 'WashaSpot-guest-sales-${file.exportId}',
+          bytes: bytes,
+          fileExtension: format.toLowerCase(),
+          mimeType: format == 'CSV' ? MimeType.csv : MimeType.pdf,
         );
       }
+    } catch (e) {
+      if (!mounted) return;
+      final message = e is OwnerRepositoryException
+          ? e.messageKey
+          : step == _Step.ready
+          ? 'reportDownloadFailed'
+          : 'reportRequestFailed';
+      switch (message) {
+        case 'reportExpiredHint':
+          step = _Step.expired;
+        case 'reportFailed':
+          step = _Step.failed;
+        case 'reportExportNotReady':
+          step = _Step.pending;
+        default:
+          error = message;
+          if (step == _Step.form || message == 'permissionDenied') {
+            step = _Step.failed;
+          }
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+        });
+      }
     }
   }
-
-  _ReportState _stateFor(String status) => switch (status) {
-    'READY' => _ReportState.ready,
-    'FAILED' => _ReportState.failed,
-    'EXPIRED' => _ReportState.expired,
-    _ => _ReportState.processing,
-  };
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final label = switch (_state) {
-      _ReportState.form => strings.text('reportsAndExports'),
-      _ReportState.processing => strings.text('preparingReport'),
-      _ReportState.ready => strings.text('reportReady'),
-      _ReportState.failed => strings.text('reportFailed'),
-      _ReportState.expired => strings.text('reportExpired'),
-    };
-    return Scaffold(
-      appBar: OwnerAppBar(title: label),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ListView(
-                  children: [
-                    Text(
-                      strings.text('reportFiltersDescription'),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 18),
-                    if (_state == _ReportState.form ||
-                        _state == _ReportState.failed ||
-                        _state == _ReportState.expired) ...[
-                      Text(
-                        strings.text('reportType'),
-                        style: theme.textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 7),
-                      Card(
-                        child: ListTile(
-                          title: Text(strings.text('guestSalesFeesRefunds')),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        strings.text('periodAndScope'),
-                        style: theme.textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 7),
-                      Card(
-                        child: ListTile(
-                          title: Text(strings.text('thisMonth')),
-                          subtitle: Text(strings.text('allLocations')),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment(value: 'CSV', label: Text('CSV')),
-                          ButtonSegment(value: 'PDF', label: Text('PDF')),
-                        ],
-                        selected: {_format},
-                        onSelectionChanged: (value) =>
-                            setState(() => _format = value.first),
-                      ),
-                    ] else ...[
-                      NoticeCard(
-                        title: label,
-                        message:
-                            _error ??
-                            switch (_state) {
-                              _ReportState.processing => strings.text(
-                                'exportProcessingHint',
-                              ),
-                              _ReportState.ready => strings.text(
-                                'reportAccessHint',
-                              ),
-                              _ReportState.failed => strings.text(
-                                'reportFailureHint',
-                              ),
-                              _ReportState.expired => strings.text(
-                                'reportExpiredHint',
-                              ),
-                              _ReportState.form => '',
-                            },
-                        color:
-                            _state == _ReportState.failed ||
-                                _state == _ReportState.expired
-                            ? context.ownerColors.danger
-                            : _state == _ReportState.ready
-                            ? context.ownerColors.success
-                            : context.ownerColors.warning,
-                        surface:
-                            _state == _ReportState.failed ||
-                                _state == _ReportState.expired
-                            ? context.ownerColors.dangerSurface
-                            : _state == _ReportState.ready
-                            ? context.ownerColors.successSurface
-                            : context.ownerColors.warningSurface,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              PrimaryButton(
-                label: _busy
-                    ? strings.text('loading')
-                    : switch (_state) {
-                        _ReportState.form => strings.text('generateReport'),
-                        _ReportState.processing => strings.text(
-                          'checkExportStatus',
-                        ),
-                        _ReportState.ready => strings.text('downloadReport'),
-                        _ReportState.failed || _ReportState.expired =>
-                          strings.text('reviewReportFilters'),
-                      },
-                onPressed: _busy
-                    ? null
-                    : switch (_state) {
-                        _ReportState.form => _create,
-                        _ReportState.processing => _checkStatus,
-                        _ReportState.ready => () {
-                          final export = _export;
-                          if (export != null) _download(export);
-                        },
-                        _ReportState.failed ||
-                        _ReportState.expired => () => setState(() {
-                          _state = _ReportState.form;
-                          _exportId = null;
-                          _export = null;
-                          _error = null;
-                        }),
-                      },
-              ),
-              Center(
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(strings.text('backToReports')),
-                ),
-              ),
-            ],
+    final u = SalesLayout(context);
+    final form = step == _Step.form,
+        pending = step == _Step.pending,
+        ready = step == _Step.ready,
+        expired = step == _Step.expired,
+        csv = format == 'CSV';
+    final title = form
+        ? u.reports
+        : pending
+        ? u.l('Preparing report', 'Ripoti inaandaliwa')
+        : ready
+        ? u.l('Report ready', 'Ripoti iko tayari')
+        : expired
+        ? u.l('Report expired', 'Muda wa ripoti umeisha')
+        : u.l('Export failed', 'Ripoti imeshindikana');
+    void close() {
+      if (form) {
+        Navigator.maybePop(context);
+      } else if (!busy) {
+        review();
+      }
+    }
+
+    return u.page(
+      title,
+      [
+        if (form) ...[
+          u.info(
+            Icons.insert_chart_outlined_rounded,
+            u.sales,
+            u.l(
+              'Guest payments and refund status',
+              'Malipo ya wateja na hali ya marejesho',
+            ),
           ),
+          u.gap(23),
+        ] else ...[
+          u.box(
+            u.col([
+              u.gap(10),
+              Center(
+                child: u.disc(
+                  ready
+                      ? Icons.task_alt_rounded
+                      : pending
+                      ? Icons.schedule
+                      : expired
+                      ? Icons.timer_off_outlined
+                      : Icons.error_outline_rounded,
+                  d: 64,
+                  r: 32,
+                  fill: ready ? u.mint : u.v.warningSurface,
+                  tint: ready ? u.accent : u.v.warning,
+                ),
+              ),
+              u.gap(15),
+              u.txt(
+                '${u.sales}  ·  $format',
+                22,
+                u.ink,
+                heavy,
+                TextAlign.center,
+              ),
+              u.gap(9),
+              u.txt(
+                error != null
+                    ? u.strings.text(error!)
+                    : ready
+                    ? u.l(
+                        'Keep this file private.',
+                        'Weka faili hili kwa siri.',
+                      )
+                    : pending
+                    ? u.l(
+                        'Check again shortly.',
+                        'Angalia tena baada ya muda mfupi.',
+                      )
+                    : expired
+                    ? u.l(
+                        'Create a new report to download.',
+                        'Andaa ripoti mpya ili kuipakua.',
+                      )
+                    : u.l(
+                        'Review the details and try again.',
+                        'Kagua taarifa kisha ujaribu tena.',
+                      ),
+                15,
+                error != null ? u.v.danger : u.muted,
+                reg,
+                TextAlign.center,
+              ),
+              u.gap(12),
+            ]),
+          ),
+          u.gap(19),
+        ],
+        u.h(u.l('Report details', 'Maelezo ya ripoti')),
+        u.gap(11),
+        u.group([
+          u.detail(u.l('Period', 'Kipindi'), u.l('This month', 'Mwezi huu')),
+          u.detail(u.l('Locations', 'Maeneo'), u.all),
+          if (!form) u.detail(u.l('Format', 'Aina ya faili'), format),
+        ]),
+        if (form) ...[
+          u.gap(25),
+          u.h(u.l('File format', 'Aina ya faili')),
+          u.gap(12),
+          u.pick(
+            ['CSV', 'PDF'],
+            csv ? 0 : 1,
+            busy
+                ? null
+                : (i) => setState(() {
+                    final next = i == 0 ? 'CSV' : 'PDF';
+                    if (next != format) key = null;
+                    format = next;
+                  }),
+          ),
+          u.gap(15),
+          u.note(
+            Icons.picture_as_pdf_outlined,
+            u.l(
+              'Choose PDF for printing or CSV for spreadsheets.',
+              'Chagua PDF kwa uchapishaji au CSV kwa lahajedwali.',
+            ),
+          ),
+        ],
+      ],
+      onBack: close,
+      actions: [
+        u.primary(
+          form
+              ? u.l('Create report', 'Andaa ripoti')
+              : ready
+              ? u.l('Download $format', 'Pakua $format')
+              : pending
+              ? u.check
+              : u.l('Review report', 'Kagua ripoti'),
+          ic: form
+              ? Icons.description_outlined
+              : ready
+              ? Icons.download_rounded
+              : pending
+              ? Icons.refresh_rounded
+              : Icons.edit_outlined,
+          onPressed: run,
+          loading: busy,
         ),
-      ),
+        u.secondary(
+          form ? u.back : u.l('Back to reports', 'Rudi kwenye ripoti'),
+          onPressed: busy ? null : close,
+        ),
+      ],
     );
   }
 }

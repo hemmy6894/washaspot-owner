@@ -1,18 +1,9 @@
-import 'package:intl/intl.dart';
+import '../voucher_batch_cards.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
-import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
-import '../plan_display.dart';
-import '../voucher_batch_cards.dart';
 import 'voucher_batch_detail_page.dart';
 
 enum _Screen { batches, preview, pending, failed, ready }
@@ -26,7 +17,8 @@ class _VoucherData {
 
 /// PAGE 22. All four status/preview states remain inside this page.
 class VoucherBatchesPage extends StatefulWidget {
-  const VoucherBatchesPage({super.key, this.siteId});
+  const VoucherBatchesPage({super.key, this.siteId, this.initialSiteId});
+  final String? initialSiteId;
   final String? siteId;
 
   @override
@@ -83,10 +75,11 @@ class _VoucherBatchesPageState extends State<VoucherBatchesPage> {
     if (identical(_loaded, data)) return;
     _loaded = data;
     if (_fixture && _site == null && _plan == null) _quantity = 100;
-    _site =
-        data.sites.where((item) => item.siteId == _site?.siteId).firstOrNull ??
-        data.sites.firstOrNull;
-    if (_plansAtSite(data, _site?.siteId).isEmpty) {
+    final selected = _site?.siteId ?? widget.initialSiteId;
+    _site = selected == null
+        ? data.sites.firstOrNull
+        : data.sites.where((item) => item.siteId == selected).firstOrNull;
+    if (selected == null && _plansAtSite(data, _site?.siteId).isEmpty) {
       _site =
           data.sites
               .where((site) => _plansAtSite(data, site.siteId).isNotEmpty)
@@ -124,65 +117,8 @@ class _VoucherBatchesPageState extends State<VoucherBatchesPage> {
     }
   }
 
-  void _selectTab(int index) {
-    final app = context.read<AppController>();
-    Navigator.of(context).pop();
-    app.requestTab(index);
-  }
-
-  String _price(OwnerWifiPlan plan, AppStrings strings) {
-    final amount = NumberFormat.decimalPattern('en').format(plan.priceAmount);
-    final price = strings.text('batchPrice', {
-      'price': '${plan.currency} $amount',
-    });
-    return withPlanDuration(strings, plan, price);
-  }
-
-  void _choosePlan(_VoucherData data, AppStrings strings) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 16),
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Text(
-                strings.text('batchPlan'),
-                style: Theme.of(sheet).textTheme.titleMedium,
-              ),
-            ),
-            for (final site in data.sites)
-              for (final plan in _plansAtSite(data, site.siteId))
-                ListTile(
-                  title: Text(plan.name),
-                  subtitle: Text('${site.name} · ${_price(plan, strings)}'),
-                  trailing:
-                      plan.planId == _plan?.planId &&
-                          site.siteId == _site?.siteId
-                      ? Icon(
-                          Icons.check_circle_rounded,
-                          color: context.ownerColors.accent,
-                        )
-                      : null,
-                  onTap: () {
-                    Navigator.of(sheet).pop();
-                    setState(() {
-                      _site = site;
-                      _plan = plan;
-                    });
-                  },
-                ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Future<void> _generate() async {
-    if (_busy) return;
+    if (_busy || _screen != _Screen.preview) return;
     final repository = context.read<VoucherRepository>();
     final plan = _plan;
     if (repository is! VoucherIssuer ||
@@ -226,7 +162,10 @@ class _VoucherBatchesPageState extends State<VoucherBatchesPage> {
         candidate.batchId,
       );
       if (!mounted) return;
-      if (batch.batchId != candidate.batchId) {
+      if (batch.batchId != candidate.batchId ||
+          batch.siteId != candidate.siteId ||
+          batch.planId != candidate.planId ||
+          batch.requestedQuantity != candidate.requestedQuantity) {
         setState(() => _errorKey = 'apiRequestFailed');
         return;
       }
@@ -265,482 +204,366 @@ class _VoucherBatchesPageState extends State<VoucherBatchesPage> {
     }
   }
 
-  Future<void> _openDetail(OwnerVoucherBatch batch) async {
+  Future<void> _openDetail(
+    OwnerVoucherBatch batch, {
+    bool export = false,
+  }) async {
     if (!batch.isReady || _busy) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => VoucherBatchDetailPage(batchId: batch.batchId),
+        builder: (_) =>
+            VoucherBatchDetailPage(batchId: batch.batchId, openExport: export),
       ),
     );
-    if (mounted && _screen == _Screen.batches) setState(_reload);
+    if (mounted) {
+      setState(() {
+        _screen = _Screen.batches;
+        _batch = null;
+        _reload();
+      });
+    }
   }
-
-  String _siteName(_VoucherData data) =>
-      data.sites
-          .where((site) => site.siteId == _batch?.siteId)
-          .firstOrNull
-          ?.name ??
-      _site?.name ??
-      '';
-
-  String _planTitle(AppStrings strings) =>
-      _plan?.name ?? strings.text('voucherBatch');
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final title = switch (_screen) {
-      _Screen.batches => 'voucherBatches',
-      _Screen.preview => 'previewVoucher',
-      _Screen.pending => 'generatingVouchers',
-      _Screen.failed => 'batchNotCreated',
-      _Screen.ready => 'voucherGeneration',
-    };
-    final nav = NavigationBarTheme.of(context);
-    return PopScope(
-      canPop: _screen == _Screen.batches && !_busy,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _screen != _Screen.batches) _back();
-      },
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: strings.text(title),
-          leading: BackButton(onPressed: _back),
-          showDivider: true,
-          actions: [
-            if (_screen == _Screen.batches)
-              IconButton(
-                icon: const Icon(Icons.refresh_rounded),
-                tooltip: strings.text('batchRefresh'),
-                onPressed: _busy ? null : () => setState(_reload),
-              ),
-          ],
-        ),
-        bottomNavigationBar: NavigationBarTheme(
-          data: nav.copyWith(
-            iconTheme: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.selected)
-                  ? IconThemeData(color: context.ownerColors.accent)
-                  : nav.iconTheme?.resolve(states),
-            ),
-          ),
-          child: OwnerBottomNavigation(
-            selectedIndex: 2,
-            hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-            onDestinationSelected: _selectTab,
-          ),
-        ),
-        body: SafeArea(
-          child: FutureBuilder<_VoucherData>(
-            future: _data,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                final error = snapshot.error;
-                return _PageState(
-                  message: strings.text(
-                    error is OwnerRepositoryException
-                        ? error.messageKey
-                        : 'apiRequestFailed',
-                  ),
-                  action: TextButton(
-                    onPressed: () => setState(_reload),
-                    child: Text(strings.text('retry')),
-                  ),
-                );
-              }
-              final data = snapshot.data!;
-              _initialize(data);
-              if (_screen == _Screen.batches) return _batches(data, strings);
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
-                      children: [
-                        Text(
-                          _subtitle(data, strings),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 22),
-                        if (_errorKey != null) ...[
-                          NoticeCard(
-                            title: strings.text(
-                              _errorKey == 'voucherGenerationUnavailableMessage'
-                                  ? 'voucherGenerationUnavailable'
-                                  : 'apiRequestFailed',
-                            ),
-                            message: strings.text(_errorKey!),
-                            color: context.ownerColors.danger,
-                            surface: context.ownerColors.dangerSurface,
-                            showAccentBar: true,
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        if (_screen == _Screen.preview) _preview(strings),
-                        if (_screen == _Screen.pending)
-                          NoticeCard(
-                            title: strings.text('waitingConfirmation'),
-                            message: strings.text('batchMayStillProcess'),
-                            color: context.ownerColors.warning,
-                            surface: context.ownerColors.warningSurface,
-                            showAccentBar: true,
-                          ),
-                        if (_screen == _Screen.failed)
-                          NoticeCard(
-                            title: strings.text('generationFailed'),
-                            message: strings.text('safeRetryDraftHint'),
-                            color: context.ownerColors.danger,
-                            surface: context.ownerColors.dangerSurface,
-                            showAccentBar: true,
-                          ),
-                        if (_screen == _Screen.ready)
-                          NoticeCard(
-                            title: strings.text('voucherReadyDynamic', {
-                              'id': voucherBatchReference(_batch!.batchId),
-                            }),
-                            message: strings.text('vouchersCreatedOnce', {
-                              'count': _batch!.voucherCount,
-                            }),
-                            color: context.ownerColors.success,
-                            surface: context.ownerColors.successSurface,
-                            showAccentBar: true,
-                          ),
-                      ],
-                    ),
-                  ),
-                  _footer(strings),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _subtitle(_VoucherData data, AppStrings strings) => switch (_screen) {
-    _Screen.batches => strings.text('issueAndTrackCodes'),
-    _Screen.preview =>
-      '${_planTitle(strings)} · ${_siteName(data)} · '
-          '$_quantity ${strings.text('vouchers')}',
-    _Screen.pending =>
-      '${_siteName(data)} · ${strings.text('batchRequestPending')}',
-    _Screen.failed =>
-      '${_siteName(data)} · ${strings.text('existingRequestChecked')}',
-    _Screen.ready => '${_siteName(data)} · ${_planTitle(strings)}',
-  };
-
-  Widget _batches(_VoucherData data, AppStrings strings) {
-    final theme = Theme.of(context);
-    final accent = context.ownerColors.accent;
-    final site = _site;
-    final plan = _plan;
-    final sites = {for (final item in data.sites) item.siteId: item.name};
-    final plans = {
-      for (final item in data.plans) (item.siteId, item.planId): item.name,
-    };
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: ListView.builder(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
-          itemCount: data.batches.length + 1,
-          itemBuilder: (context, index) {
-            if (index > 0) {
-              final batch = data.batches[index - 1];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: VoucherBatchCard(
-                  batch: batch,
-                  site:
-                      sites[batch.siteId] ??
-                      strings.text('locationNotReported'),
-                  plan: _fixture
-                      ? strings.text('weekdayBatch')
-                      : plans[(batch.siteId, batch.planId)] ??
-                            strings.text('voucherBatch'),
-                  onTap: _busy
-                      ? null
-                      : () {
-                          if (batch.isReady) {
-                            _openDetail(batch);
-                          } else {
-                            _openBatch(batch);
-                          }
-                        },
-                ),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_errorKey != null) ...[
-                  Text(
-                    strings.text(_errorKey!),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: context.ownerColors.danger,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  children: [
-                    Text(
-                      strings.text('newBatch'),
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.print_outlined,
-                          size: 16,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            strings.text('batchPaper'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (site == null || plan == null)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Text(strings.text('batchNoPlans')),
-                    ),
-                  )
-                else
-                  NewVoucherBatchCard(
-                    plan: plan.name,
-                    site: site.name,
-                    price: _price(plan, strings),
-                    quantity: _quantity,
-                    onPlan: _busy ? null : () => _choosePlan(data, strings),
-                    onQuantity: _busy
-                        ? null
-                        : (count) => setState(() => _quantity = count),
-                    onReview: _busy
-                        ? null
-                        : () => setState(() {
-                            _screen = _Screen.preview;
-                            _errorKey = null;
-                          }),
-                  ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        strings.text('batchHistory'),
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: context.ownerColors.successSurface,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          '${data.batches.length}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: accent,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (data.batches.isEmpty)
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.confirmation_number_outlined),
-                      title: Text(strings.text('noVoucherBatches')),
-                    ),
-                  ),
-              ],
-            );
+    final u = VoucherLayout(context);
+    return FutureBuilder<_VoucherData>(
+      future: _data,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return u.page(u.vouchers, [
+            u.error(snap.error, retryAction: () => setState(_reload)),
+          ]);
+        }
+        if (snap.connectionState != ConnectionState.done) {
+          return u.page(u.vouchers, [u.waiting()]);
+        }
+        final data = snap.requireData;
+        _initialize(data);
+        return PopScope(
+          canPop: !_busy && _screen == _Screen.batches,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _back();
           },
+          child: switch (_screen) {
+            _Screen.batches => _batches(u, data),
+            _Screen.preview => _preview(u),
+            _ => _result(u),
+          },
+        );
+      },
+    );
+  }
+
+  Widget _batches(VoucherLayout u, _VoucherData data) {
+    if (_site == null &&
+        (widget.initialSiteId != null || data.sites.isNotEmpty)) {
+      return u.page(u.vouchers, [
+        u.note(
+          Icons.place_outlined,
+          u.l(
+            'Location unavailable. Go back and select a location.',
+            'Eneo halipatikani. Rudi uchague eneo.',
+          ),
         ),
+      ], onBack: _back);
+    }
+    final options = _plansAtSite(data, _site?.siteId);
+    final recent = data.batches
+        .where((b) => _site == null || b.siteId == _site!.siteId)
+        .toList();
+    final names = {for (final p in data.plans) (p.siteId, p.planId): p.name};
+    return u.page(
+      u.vouchers,
+      [
+        u.h(u.l('New batch', 'Kundi jipya')),
+        u.gap(13),
+        if (_site != null)
+          u.dropdown(
+            u.loc,
+            _site!.siteId,
+            {for (final s in data.sites) s.siteId: s.name},
+            _busy
+                ? null
+                : (id) {
+                    if (id != null) {
+                      setState(() {
+                        _site = data.sites.firstWhere((s) => s.siteId == id);
+                        _plan = _plansAtSite(data, id).firstOrNull;
+                        _errorKey = null;
+                      });
+                    }
+                  },
+            icon: Icons.place_outlined,
+          ),
+        if (_plan == null)
+          u.note(
+            Icons.info_outline,
+            _site == null
+                ? u.l('Add a location first.', 'Ongeza eneo kwanza.')
+                : u.l(
+                    'Create an active plan first.',
+                    'Unda kifurushi kinachopatikana kwanza.',
+                  ),
+          )
+        else ...[
+          u.dropdown(
+            u.plan,
+            _plan!.planId,
+            {for (final p in options) p.planId: '${p.name}  ·  ${u.price(p)}'},
+            _busy
+                ? null
+                : (id) {
+                    if (id != null) {
+                      setState(
+                        () => _plan = options.firstWhere((p) => p.planId == id),
+                      );
+                    }
+                  },
+            icon: Icons.wifi,
+          ),
+          u.txt(u.l('How many vouchers?', 'Vocha ngapi?'), 14, u.ink, bold),
+          u.gap(9),
+          u.quantities(
+            _quantity,
+            _busy ? null : (n) => setState(() => _quantity = n),
+          ),
+          u.gap(18),
+          u.primary(
+            u.l('Review $_quantity vouchers', 'Kagua vocha $_quantity'),
+            arrow: true,
+            onPressed: _busy
+                ? null
+                : () => setState(() {
+                    _errorKey = null;
+                    _screen = _Screen.preview;
+                  }),
+          ),
+        ],
+        if (_errorKey != null) u.issue(_errorKey!),
+        if (_busy) u.waiting(),
+        u.gap(28),
+        u.h(u.l('Recent batches', 'Makundi ya karibuni'), '${recent.length}'),
+        u.gap(12),
+        if (recent.isEmpty)
+          u.txt(u.l('No batches yet', 'Bado hakuna makundi'), 15, u.muted),
+        for (final b in recent) ...[
+          u.recent(
+            b,
+            _site?.name ?? '—',
+            b.planName ??
+                names[(b.siteId, b.planId)] ??
+                u.strings.text('voucherBatch'),
+            _busy ? null : () => b.isReady ? _openDetail(b) : _openBatch(b),
+          ),
+          u.gap(13),
+        ],
+      ],
+      onBack: _back,
+      trailing: IconButton(
+        tooltip: u.l('Refresh voucher batches', 'Pakia makundi upya'),
+        onPressed: _busy ? null : () => setState(_reload),
+        icon: u.ico(Icons.refresh_rounded),
       ),
     );
   }
 
-  Widget _preview(AppStrings strings) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    _planTitle(strings),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.onPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            strings.text('demoOnly'),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: context.ownerColors.accent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            strings.text('sampleLayoutOnly'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            strings.text('notRedeemable'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: 69,
-                      height: 69,
-                      decoration: BoxDecoration(
-                        color: theme.scaffoldBackgroundColor,
-                        border: Border.all(color: theme.colorScheme.outline),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(
-                        child: Text(
-                          strings.text('qrPreview'),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: context.ownerColors.accent,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-              ],
-            ),
+  Widget _preview(VoucherLayout u) {
+    final plan = _plan!;
+    final off =
+        !plan.voucherIssuanceEnabled ||
+        context.read<VoucherRepository>() is! VoucherIssuer ||
+        _errorKey == 'voucherGenerationUnavailableMessage';
+    return u.page(
+      u.l('Voucher preview', 'Mfano wa vocha'),
+      [
+        u.marker(
+          u.label(plan.name, _quantity),
+          Icons.confirmation_number_outlined,
+        ),
+        u.gap(20),
+        if (off) ...[
+          u.banner(
+            Icons.info_outline_rounded,
+            u.l('Issuing unavailable', 'Utoaji haupatikani'),
+            u.l('No vouchers were created.', 'Hakuna vocha zilizotolewa.'),
+            warn: true,
+          ),
+          u.gap(17),
+        ],
+        u.ticket(
+          _site?.guestWifiName ?? plan.guestWifiName ?? _site?.name ?? 'Wi-Fi',
+          _site?.name ?? '—',
+          plan.name,
+          u.price(plan),
+          u.period(plan.durationSeconds, plan.name),
+        ),
+        u.gap(13),
+        u.note(
+          Icons.info_outline_rounded,
+          u.l(
+            'Sample only. This code cannot be used.',
+            'Huu ni mfano. Msimbo huu hautumiki.',
           ),
         ),
-        const SizedBox(height: 8),
-        Card(
-          child: ListTile(
-            title: Text(strings.text('printLayout')),
-            subtitle: Text(strings.text('a4SixCards')),
+        u.gap(21),
+        u.rows([
+          (
+            u.l('Layout', 'Mpangilio'),
+            u.l('6 per A4 page', '6 kwa ukurasa wa A4'),
           ),
+          (u.l('Pages', 'Kurasa'), '${(_quantity / 6).ceil()}'),
+        ]),
+        if (!off && _errorKey != null) u.issue(_errorKey!),
+      ],
+      onBack: _back,
+      actions: [
+        if (!off)
+          u.primary(
+            u.l('Create $_quantity vouchers', 'Unda vocha $_quantity'),
+            ic: Icons.confirmation_number_outlined,
+            loading: _busy,
+            onPressed: _generate,
+          ),
+        u.secondary(
+          u.l('Edit batch', 'Hariri kundi'),
+          onPressed: _busy ? null : _back,
         ),
       ],
     );
   }
 
-  Widget _footer(AppStrings strings) {
-    final primary = switch (_screen) {
-      _Screen.batches => null,
-      _Screen.preview =>
-        '${strings.text('generate')} $_quantity ${strings.text('vouchers')}',
-      _Screen.pending => strings.text('checkBatchStatus'),
-      _Screen.failed => strings.text('reviewVoucherDraft'),
-      _Screen.ready => strings.text('printOrExportBatch'),
-    };
-    if (primary == null) return const SizedBox.shrink();
-    final secondary = _screen == _Screen.preview
-        ? strings.text('backToBatchDetails')
-        : strings.text('backToVoucherBatches');
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outline),
+  Widget _result(VoucherLayout u) {
+    final b = _batch!,
+        pending = _screen == _Screen.pending,
+        failed = _screen == _Screen.failed,
+        good = _screen == _Screen.ready;
+    final name = b.planName ?? _plan?.name ?? u.strings.text('voucherBatch');
+    final done = b.unusedCount != 0;
+    return u.page(
+      pending
+          ? u.l('Creating vouchers', 'Vocha zinaandaliwa')
+          : failed
+          ? u.l('Batch failed', 'Kundi limeshindikana')
+          : u.l('Vouchers ready', 'Vocha ziko tayari'),
+      [
+        u.marker('${_site?.name ?? '—'}  ·  $name', Icons.place_outlined),
+        u.gap(26),
+        u.box(
+          u.col([
+            u.gap(8),
+            Center(
+              child: u.disc(
+                pending
+                    ? Icons.schedule
+                    : failed
+                    ? Icons.error_outline_rounded
+                    : Icons.check_rounded,
+                d: 68,
+                r: 34,
+                fill: good
+                    ? u.mint
+                    : failed
+                    ? u.v.dangerSurface
+                    : u.v.warningSurface,
+                tint: good
+                    ? u.accent
+                    : failed
+                    ? u.v.danger
+                    : u.v.warning,
+              ),
+            ),
+            u.gap(18),
+            u.txt(
+              pending
+                  ? u.l(
+                      '$_quantity vouchers requested',
+                      'Vocha $_quantity zimeombwa',
+                    )
+                  : failed
+                  ? u.l('Could not finish', 'Imeshindikana kukamilisha')
+                  : u.l(
+                      '${b.voucherCount} vouchers issued',
+                      'Vocha ${b.voucherCount} zimetolewa',
+                    ),
+              21,
+              u.ink,
+              heavy,
+              TextAlign.center,
+            ),
+            u.gap(10),
+            u.txt(
+              pending
+                  ? u.l(
+                      'Check this batch again shortly.',
+                      'Kagua kundi hili tena hivi punde.',
+                    )
+                  : failed
+                  ? u.l(
+                      'Check this batch before trying again.',
+                      'Kagua kundi hili kabla ya kujaribu tena.',
+                    )
+                  : done
+                  ? u.l(
+                      'Your vouchers are ready to print.',
+                      'Vocha ziko tayari kuchapishwa.',
+                    )
+                  : u.l('No unused vouchers.', 'Hakuna vocha zilizobaki.'),
+              15,
+              u.muted,
+              reg,
+              TextAlign.center,
+            ),
+            u.gap(18),
+            u.line(),
+            u.detail(
+              u.priceLabel,
+              b.priceAmount == null
+                  ? u.price(_plan)
+                  : u.money(b.priceAmount, b.currency),
+            ),
+            u.line(),
+            u.detail(
+              u.duration,
+              u.period(b.durationSeconds ?? _plan?.durationSeconds ?? 0, name),
+            ),
+          ]),
+          y: 17,
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PrimaryButton(
-            label: primary,
-            isLoading: _busy,
-            enabled: !_busy,
-            onPressed: () {
-              if (_screen == _Screen.preview) {
-                _generate();
-              } else if (_screen == _Screen.pending && _batch != null) {
-                _openBatch(_batch!);
-              } else if (_screen == _Screen.failed) {
-                _back();
-              } else if (_screen == _Screen.ready) {
-                _openDetail(_batch!);
-              }
-            },
-          ),
-          const SizedBox(height: 2),
-          SecondaryTextButton(
-            label: secondary,
-            foregroundColor: context.ownerColors.accent,
-            onPressed: _busy ? null : _back,
+        if (!good) ...[
+          u.gap(20),
+          u.note(
+            Icons.info_outline_rounded,
+            u.l(
+              'Keep this batch to avoid duplicates.',
+              'Tumia kundi hili ili usirudie ombi.',
+            ),
           ),
         ],
-      ),
+        if (_errorKey != null) u.issue(_errorKey!),
+      ],
+      onBack: _back,
+      actions: [
+        u.primary(
+          good
+              ? (done ? u.printLabel : u.batch)
+              : failed
+              ? u.l('Review draft', 'Kagua rasimu')
+              : u.check,
+          ic: good
+              ? Icons.print_outlined
+              : failed
+              ? Icons.edit_outlined
+              : Icons.refresh,
+          loading: _busy,
+          onPressed: good
+              ? () => _openDetail(b, export: done)
+              : failed
+              ? _back
+              : () => _openBatch(b),
+        ),
+        u.secondary(u.vouchers, onPressed: _busy ? null : _back),
+      ],
     );
   }
-}
-
-class _PageState extends StatelessWidget {
-  const _PageState({required this.message, required this.action});
-  final String message;
-  final Widget action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [Text(message), const SizedBox(height: 12), action],
-      ),
-    ),
-  );
 }

@@ -1,9 +1,11 @@
+import 'package:intl/intl.dart';
+
+import '../plan_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/primary_button.dart';
 import '../plan_duration.dart';
 
 class EditPlanSheet extends StatefulWidget {
@@ -16,13 +18,13 @@ class EditPlanSheet extends StatefulWidget {
 class _EditPlanSheetState extends State<EditPlanSheet> {
   late final name = TextEditingController(text: widget.plan.name);
   late final amount = TextEditingController(
-    text: widget.plan.priceAmount.toString(),
+    text: NumberFormat('#,##0', 'en').format(widget.plan.priceAmount),
   );
   late PlanDuration duration = PlanDuration.fromSeconds(
     widget.plan.durationSeconds,
     name: widget.plan.name,
   );
-  late bool automaticName = duration.matchesName(widget.plan.name);
+  late bool automaticName;
   late bool active = widget.plan.enabled;
   late String profile = widget.plan.bandwidthProfileId ?? '';
   late Future<List<OwnerBandwidthProfile>> speeds;
@@ -32,6 +34,7 @@ class _EditPlanSheetState extends State<EditPlanSheet> {
   @override
   void initState() {
     super.initState();
+    automaticName = duration.matchesName(widget.plan.name);
     speeds = context.read<BandwidthRepository>().fetchBandwidthProfiles();
   }
 
@@ -44,7 +47,7 @@ class _EditPlanSheetState extends State<EditPlanSheet> {
 
   Future<void> save() async {
     if (saving || !duration.isValid) return;
-    final value = int.tryParse(amount.text);
+    final value = int.tryParse(amount.text.trim().replaceAll(',', ''));
     final length = duration.seconds;
     if (name.text.trim().isEmpty ||
         value == null ||
@@ -81,6 +84,8 @@ class _EditPlanSheetState extends State<EditPlanSheet> {
       Navigator.pop(context, true);
     } on OwnerRepositoryException catch (e) {
       if (mounted) setState(() => error = e.messageKey);
+    } catch (_) {
+      if (mounted) setState(() => error = 'apiRequestFailed');
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -88,112 +93,107 @@ class _EditPlanSheetState extends State<EditPlanSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppStrings.of(context);
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          20,
-          20,
-          20 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              s.text('editWifiPlan'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Text(widget.plan.siteName ?? s.text('locationNotReported')),
-            const SizedBox(height: 16),
-            TextField(
-              controller: name,
-              onChanged: (_) => automaticName = false,
-              enabled: !saving,
-              decoration: InputDecoration(labelText: s.text('planName')),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: amount,
-              enabled: !saving,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: s.text('guestPrice'),
-                suffixText: 'TZS',
-              ),
-            ),
-            const SizedBox(height: 12),
-            PlanDurationFields(
-              value: duration,
-              allowSeconds: widget.plan.durationSeconds % 60 != 0,
-              enabled: !saving,
-              onChanged: (next) => setState(() {
-                if (automaticName && next.isValid) {
-                  name.text = next.defaultName(s);
-                }
-                duration = next;
-              }),
-            ),
-            const SizedBox(height: 12),
-            FutureBuilder<List<OwnerBandwidthProfile>>(
-              future: speeds,
-              builder: (context, snap) {
-                if (snap.hasError) {
-                  return TextButton(
-                    onPressed: () => setState(
-                      () => speeds = context
-                          .read<BandwidthRepository>()
-                          .fetchBandwidthProfiles(),
-                    ),
-                    child: Text(s.text('retry')),
-                  );
-                }
-                if (!snap.hasData) return const LinearProgressIndicator();
-                final options = {
-                  '': s.text('noSpeedProfile'),
-                  for (final p in snap.data!)
-                    if (p.status == 'ACTIVE') p.profileId: p.name,
-                };
-                if (!options.containsKey(profile)) {
-                  options[profile] = s.text('inactiveStatus');
-                }
-                return DropdownButtonFormField<String>(
-                  initialValue: profile,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: s.text('bandwidthProfile'),
+    final u = PlanLayout(context), s = u.strings;
+    return PopScope(
+      canPop: !saving,
+      child: u.page(
+        u.edit,
+        [
+          u.input(
+            u.l('Plan name', 'Jina la kifurushi'),
+            name,
+            Icons.wifi_rounded,
+            changed: (_) => automaticName = false,
+            enabled: !saving,
+          ),
+          PlanDurationFields(
+            enabled: !saving,
+            value: duration,
+            allowSeconds: widget.plan.durationSeconds % 60 != 0,
+            onChanged: (value) => setState(() {
+              duration = value;
+              if (automaticName && value.isValid) {
+                name.text = value.defaultName(s);
+              }
+            }),
+          ),
+          u.input(
+            u.priceLabel,
+            amount,
+            Icons.payments_outlined,
+            prefix: 'TZS     ',
+            keyboard: TextInputType.number,
+            enabled: !saving,
+          ),
+          FutureBuilder<List<OwnerBandwidthProfile>>(
+            future: speeds,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return u.error(
+                  snap.error,
+                  retryAction: () => setState(
+                    () => speeds = context
+                        .read<BandwidthRepository>()
+                        .fetchBandwidthProfiles(),
                   ),
-                  items: [
-                    for (final entry in options.entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
-                      ),
-                  ],
-                  onChanged: saving
-                      ? null
-                      : (v) => setState(() => profile = v ?? ''),
                 );
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(s.text('activeStatus')),
-              value: active,
-              onChanged: saving ? null : (v) => setState(() => active = v),
-            ),
-            if (error != null)
-              Text(
-                s.text(error!),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              }
+              if (!snap.hasData) return const LinearProgressIndicator();
+              final options = {
+                '': s.text('noSpeedProfile'),
+                for (final item in snap.data!)
+                  if (item.status == 'ACTIVE')
+                    item.profileId: item.name == 'Standard'
+                        ? u.l('Standard', 'Kawaida')
+                        : item.name,
+              };
+              options.putIfAbsent(profile, () => s.text('inactiveStatus'));
+              return u.dropdown(
+                u.profile,
+                profile,
+                options,
+                saving
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => profile = v);
+                      },
+                icon: Icons.speed,
+              );
+            },
+          ),
+          u.box(
+            u.lane([
+              Expanded(
+                child: u.txt(
+                  u.l('Available to guests', 'Kwa wageni'),
+                  16,
+                  u.ink,
+                  bold,
+                ),
               ),
-            PrimaryButton(
-              label: s.text('saveWifiPlan'),
-              isLoading: saving,
-              onPressed: saving || !duration.isValid ? null : save,
-            ),
-          ],
-        ),
+              Switch(
+                value: active,
+                onChanged: saving
+                    ? null
+                    : (value) => setState(() => active = value),
+              ),
+            ]),
+            y: 5,
+          ),
+          if (error != null) u.issue(error!),
+        ],
+        actions: [
+          u.primary(
+            u.l('Save changes', 'Hifadhi mabadiliko'),
+            onPressed: duration.isValid ? save : null,
+            loading: saving,
+            arrow: true,
+          ),
+          u.secondary(
+            u.cancel,
+            onPressed: saving ? null : () => Navigator.pop(context),
+          ),
+        ],
       ),
     );
   }

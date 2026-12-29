@@ -1,9 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
+import '../settings_layout.dart' show SettingsLayout;
 import '../../../shared/widgets/owner_layout.dart';
 
 class CustomerPaymentsPage extends StatefulWidget {
@@ -42,7 +41,8 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
       if (!mounted) return;
       setState(() {
         _settings = result;
-        if (result == null || (vouchers != null && vouchers != result.vouchers)) {
+        if (result == null ||
+            (vouchers != null && vouchers != result.vouchers)) {
           _error = 'RELOAD';
         }
       });
@@ -83,10 +83,10 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final ui = OwnerLayout(context);
+    final ui = SettingsLayout(context);
     final l = ui.l;
     final state = _settings;
-    final name = context.watch<AppController>().owner?.businessName;
+
     final connected = state?.id != null;
     final manage = state?.canManage == true && !_busy && _error == null;
     final ready = state?.status == 'READY';
@@ -100,13 +100,17 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
         'PalmPesa rejected these credentials. Replace them to continue.',
         'PalmPesa imekataa taarifa hizi. Weka mpya ili uendelee.',
       ),
+      'PENDING_APPROVAL' when state!.vouchers => l(
+        'Guests can still use vouchers.',
+        'Wateja bado wanaweza kutumia vocha.',
+      ),
       'PENDING_APPROVAL' => l(
-        'Waiting for WashaSpot approval',
-        'Inasubiri idhini ya WashaSpot',
+        'Waiting for WashaSpot approval. Guests can’t pay online yet.',
+        'Inasubiri idhini ya WashaSpot. Wageni bado hawawezi kulipa mtandaoni.',
       ),
       'UNAVAILABLE' => l(
-        'Saved. Mobile payments are unavailable.',
-        'Imehifadhiwa. Malipo ya simu hayapatikani.',
+        'PalmPesa saved. Guests can’t pay online yet. Ask WashaSpot to check setup.',
+        'PalmPesa imehifadhiwa. Wageni bado hawawezi kulipa mtandaoni. Wasiliana na WashaSpot.',
       ),
       'PAUSED' => l('Payments paused', 'Malipo yamesitishwa'),
       _ => l(
@@ -114,184 +118,151 @@ class _CustomerPaymentsPageState extends State<CustomerPaymentsPage> {
         'Unganisha akaunti yako ya biashara.',
       ),
     };
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: l('Customer payments', 'Malipo ya wateja'),
-        actions: [
-          IconButton(
-            tooltip: l('Refresh', 'Onyesha upya'),
-            onPressed: _busy ? null : () => _refresh(),
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 26),
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_error != null)
-              ui.box(
-                ui.col([
-                  ui.txt(_errorText(ui, _error!), 15, ui.v.danger),
-                  ui.secondary(
-                    l('Try again', 'Jaribu tena'),
-                    onPressed: () => _refresh(),
-                  ),
+    return ui.page(ui.customer, [
+      ui.lane([
+        ui.ico(Icons.place_outlined),
+        ui.sp(6),
+        Expanded(
+          child: ui.txt(l('All locations', 'Maeneo yote'), 15, ui.muted),
+        ),
+        IconButton(
+          tooltip: l('Refresh', 'Onyesha upya'),
+          onPressed: _busy ? null : () => _refresh(),
+          icon: ui.ico(Icons.refresh_rounded),
+        ),
+      ]),
+      ui.gap(10),
+      if (_busy) const LinearProgressIndicator(),
+      if (_error != null)
+        ui.box(
+          ui.col([
+            ui.txt(_errorText(ui, _error!), 15, ui.v.danger),
+            ui.secondary(ui.retry, onPressed: () => _refresh()),
+          ]),
+        ),
+      if (state != null) ...[
+        ui.box(
+          ui.col([
+            ui.lane([
+              ui.disc(Icons.account_balance_wallet_outlined, d: 48),
+              ui.sp(12),
+              Expanded(
+                child: ui.col([
+                  ui.txt('PalmPesa', 21, ui.ink, heavy),
+                  ui.gap(3),
+                  ui.txt(l('Mobile money', 'Pesa kwa simu'), 14, ui.muted),
                 ]),
               ),
-            if (state != null) ...[
-              ui.gap(10),
-              ui.txt(
-                [?name, l('All locations', 'Maeneo yote')].join(' · '),
-                14,
-                ui.muted,
+              if (ready)
+                Tooltip(message: status, child: ui.fit(ui.badge(ui.active))),
+            ]),
+            ui.gap(16),
+            if (state.status == 'PENDING_APPROVAL')
+              ui.banner(
+                Icons.schedule_rounded,
+                l('Approval pending', 'Inasubiri idhini'),
+                status,
+                warn: true,
+              )
+            else if (!ready || !state.paymentConfirmed)
+              ui.note(
+                Icons.info_outline_rounded,
+                status,
+                warn: rejected || state.status == 'UNAVAILABLE',
               ),
-              ui.gap(14),
-              ui.box(
-                ui.col([
-                  ui.lane([
-                    ui.disc(Icons.account_balance_wallet_outlined, d: 46),
-                    ui.sp(12),
-                    Expanded(
-                      child: ui.col([
-                        ui.txt('PalmPesa', 21, ui.ink, heavy),
-                        ui.txt(
-                          l('Mobile money', 'Malipo kwa simu'),
-                          14,
-                          ui.muted,
-                        ),
-                      ]),
-                    ),
-                  ]),
-                  ui.gap(16),
-                  ui.box(
-                    ui.lane([
-                      ui.ico(
-                        ready
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.info_outline_rounded,
-                        21,
-                        ready
-                            ? ui.v.success
-                            : rejected
-                            ? ui.v.danger
-                            : ui.muted,
-                      ),
-                      ui.sp(9),
-                      Expanded(
-                        child: ui.txt(
-                          status,
-                          14,
-                          ready
-                              ? ui.v.success
-                              : rejected
-                              ? ui.v.danger
-                              : ui.ink,
-                        ),
-                      ),
-                    ]),
-                    x: 12,
-                    y: 12,
-                    r: 13,
-                    shadow: false,
-                    fill: ready
-                        ? ui.v.successSurface
-                        : rejected
-                        ? ui.v.dangerSurface
-                        : ui.t.scaffoldBackgroundColor,
+            if (connected) ...[
+              ui.gap(8),
+              Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: ui.txt(
+                    state.status == 'UNAVAILABLE' ||
+                            (state.status == 'PENDING_APPROVAL' &&
+                                !state.vouchers)
+                        ? l('Allow online payments', 'Ruhusu malipo mtandaoni')
+                        : l('Online payments', 'Malipo mtandaoni'),
+                    16,
+                    ui.ink,
+                    bold,
                   ),
-                  if (connected) ...[
-                    ui.gap(8),
-                    Material(
-                      type: MaterialType.transparency,
-                      child: SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: ui.txt(
-                          l('Online payments', 'Malipo mtandaoni'),
-                          16,
-                          ui.ink,
-                          bold,
-                        ),
-                        value: state.enabled && !rejected,
-                        onChanged: manage && !rejected
-                            ? (v) => _edit(
-                                v
-                                    ? GatewayAction.enable
-                                    : GatewayAction.disable,
-                              )
-                            : null,
-                      ),
-                    ),
-                  ],
-                  if (state.canManage) ...[
-                    ui.gap(14),
-                    ui.primary(
-                      connected
-                          ? l('Replace credentials', 'Badilisha taarifa')
-                          : l('Connect PalmPesa', 'Unganisha PalmPesa'),
-                      ic: connected ? Icons.key_rounded : Icons.link_rounded,
-                      onPressed: manage
-                          ? () => _edit(GatewayAction.connect)
-                          : null,
-                    ),
-                    if (connected)
-                      TextButton(
-                        onPressed: manage
-                            ? () => _edit(GatewayAction.disconnect)
-                            : null,
-                        child: ui.txt(
-                          l('Disconnect', 'Tenganisha'),
-                          15,
-                          ui.v.danger,
-                          bold,
-                        ),
-                      ),
-                  ],
-                ]),
-              ),
-              ui.gap(14),
-              ui.box(
-                Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    secondary: ui.disc(Icons.confirmation_number_outlined),
-                    title: ui.txt(l('Vouchers', 'Vocha'), 16, ui.ink, bold),
-                    subtitle: !state.canIssue && !state.vouchers
-                        ? ui.txt(
-                            l(
-                              'Verify guest Wi-Fi first.',
-                              'Hakiki Wi-Fi ya wageni kwanza.',
-                            ),
-                            13,
-                            ui.muted,
-                          )
-                        : null,
-                    value: state.vouchers,
-                    onChanged: manage && (state.vouchers || state.canIssue)
-                        ? (v) => _refresh(vouchers: v)
-                        : null,
-                  ),
+                  value: state.enabled && !rejected,
+                  onChanged: manage && !rejected
+                      ? (v) => _edit(
+                          v ? GatewayAction.enable : GatewayAction.disable,
+                        )
+                      : null,
                 ),
-                y: 8,
               ),
-              if (!state.canManage) ...[
-                ui.gap(16),
-                ui.txt(
-                  l(
-                    'Only the account owner can change payments.',
-                    'Mmiliki wa akaunti pekee ndiye anayeweza kubadilisha malipo.',
+            ],
+            if (state.canManage) ...[
+              if (connected) ...[
+                ui.line(),
+                ui.tap(
+                  ui.menu(
+                    Icons.key_outlined,
+                    l('Replace credentials', 'Badilisha taarifa'),
                   ),
-                  14,
-                  ui.muted,
+                  manage ? () => _edit(GatewayAction.connect) : null,
+                ),
+                ui.line(),
+                ui.tap(
+                  ui.menu(
+                    Icons.link_off_rounded,
+                    l('Disconnect', 'Tenganisha'),
+                    red: true,
+                  ),
+                  manage ? () => _edit(GatewayAction.disconnect) : null,
+                ),
+              ] else ...[
+                ui.gap(16),
+                ui.primary(
+                  l('Connect PalmPesa', 'Unganisha PalmPesa'),
+                  ic: Icons.link_rounded,
+                  onPressed: manage ? () => _edit(GatewayAction.connect) : null,
                 ),
               ],
             ],
-          ],
+          ]),
+          y: 14,
         ),
-      ),
-    );
+        ui.gap(16),
+        ui.box(
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: ui.txt(l('Vouchers', 'Vocha'), 16, ui.ink, bold),
+              subtitle: !state.canIssue && !state.vouchers
+                  ? ui.txt(
+                      l(
+                        'Verify guest Wi-Fi first.',
+                        'Hakiki Wi-Fi ya wageni kwanza.',
+                      ),
+                      13,
+                      ui.muted,
+                    )
+                  : null,
+              value: state.vouchers,
+              onChanged: manage && (state.vouchers || state.canIssue)
+                  ? (v) => _refresh(vouchers: v)
+                  : null,
+            ),
+          ),
+          y: 8,
+        ),
+        ui.gap(16),
+        ui.note(
+          Icons.info_outline_rounded,
+          state.canManage
+              ? l('Your subscription is separate.', 'Usajili wako ni tofauti.')
+              : l(
+                  'Only the account owner can change payments.',
+                  'Mmiliki wa akaunti pekee ndiye anayeweza kubadilisha malipo.',
+                ),
+        ),
+      ],
+    ]);
   }
 }
 
@@ -419,25 +390,35 @@ class _GatewayFormState extends State<_GatewayForm> {
     TextEditingController controller,
     String label, {
     bool last = false,
-  }) => TextField(
-    controller: controller,
-    enabled: !_busy,
-    obscureText: true,
-    autocorrect: false,
-    enableSuggestions: false,
-    enableIMEPersonalizedLearning: false,
-    autofillHints: null,
-    textInputAction: last ? TextInputAction.done : TextInputAction.next,
-    onSubmitted: last ? (_) => _submit() : null,
-    decoration: InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(last ? Icons.lock_outline_rounded : Icons.key_rounded),
-    ),
-  );
+  }) {
+    final u = SettingsLayout(context);
+    return u.col([
+      u.txt(label, 14, u.ink, bold),
+      u.gap(7),
+      TextField(
+        controller: controller,
+        enabled: !_busy,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
+        autofillHints: null,
+        textInputAction: last ? TextInputAction.done : TextInputAction.next,
+        onSubmitted: last ? (_) => _submit() : null,
+        decoration: u.decoration(
+          last
+              ? Icons.password_rounded
+              : controller == _secret
+              ? Icons.lock_outline_rounded
+              : Icons.key_rounded,
+        ),
+      ),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ui = OwnerLayout(context);
+    final ui = SettingsLayout(context);
     final l = ui.l;
     final title = switch (widget.action) {
       GatewayAction.connect =>
@@ -484,7 +465,13 @@ class _GatewayFormState extends State<_GatewayForm> {
                 tooltip: l('Close', 'Funga'),
               ),
             ]),
-            ui.txt(hint, 14, ui.muted),
+            ui.txt(
+              _connecting && widget.current.id != null
+                  ? 'PalmPesa  ·  ${ui.brand}'
+                  : hint,
+              15,
+              ui.muted,
+            ),
             if (_connecting) ...[
               ui.gap(20),
               _field(_token, l('API token', 'Tokeni ya API')),
@@ -506,9 +493,14 @@ class _GatewayFormState extends State<_GatewayForm> {
             ],
             ui.gap(18),
             ui.primary(
-              _connecting ? l('Check and save', 'Kagua na hifadhi') : title,
+              _connecting ? ui.save : title,
+              ic: _connecting ? Icons.check_rounded : null,
               onPressed: _busy ? null : _submit,
               loading: _busy,
+            ),
+            ui.secondary(
+              ui.cancel,
+              onPressed: _busy ? null : () => Navigator.pop(context),
             ),
           ]),
         ),

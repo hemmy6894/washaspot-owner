@@ -1,13 +1,9 @@
+import '../plan_layout.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
-import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../plan_display.dart';
 import 'edit_plan_sheet.dart';
 
 class WiFiPlanDetailPage extends StatefulWidget {
@@ -33,133 +29,55 @@ class _WiFiPlanDetailPageState extends State<WiFiPlanDetailPage> {
     _plan = context.read<WifiPlanRepository>().fetchPlan(widget.planId);
   }
 
-  void _selectTab(int index) {
-    final app = context.read<AppController>();
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    app.requestTab(index);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
+    final u = PlanLayout(context);
     return FutureBuilder<OwnerWifiPlan>(
       future: _plan,
-      builder: (context, snapshot) {
-        final plan = snapshot.data;
-        return Scaffold(
-          appBar: OwnerAppBar(
-            title:
-                plan?.detailTitle ?? plan?.name ?? strings.text('planDetails'),
-            showDivider: true,
+      builder: (context, snap) {
+        final p = snap.data;
+        final title = u.l('Plan details', 'Maelezo ya kifurushi');
+        if (snap.connectionState != ConnectionState.done) {
+          return u.page(title, [u.waiting()]);
+        }
+        if (p == null || p.planId != widget.planId) {
+          return u.page(title, [
+            u.error(snap.error, retryAction: () => setState(_load)),
+          ]);
+        }
+        return u.page(
+          title,
+          u.summary(
+            location: p.siteName ?? u.strings.text('locationNotReported'),
+            wifi: p.guestWifiName,
+            name: p.name,
+            amount: u.price(p),
+            period: u.period(p.durationSeconds, p.name),
+            seconds: p.durationSeconds,
+            enabled: p.enabled,
+            speed: p.bandwidthProfileName == 'Standard'
+                ? u.l('Standard', 'Kawaida')
+                : p.bandwidthProfileName,
           ),
-          bottomNavigationBar: OwnerBottomNavigation(
-            selectedIndex: 2,
-            hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-            onDestinationSelected: _selectTab,
-          ),
-          body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (snapshot.connectionState != ConnectionState.done)
-                    const Expanded(
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (snapshot.hasError || plan == null) ...[
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: [
-                          Text(
-                            snapshot.error is OwnerRepositoryException
-                                ? strings.text(
-                                    (snapshot.error!
-                                            as OwnerRepositoryException)
-                                        .messageKey,
-                                  )
-                                : strings.text('planDetailsLoadFailed'),
-                          ),
-                          TextButton(
-                            onPressed: () => setState(_load),
-                            child: Text(strings.text('retry')),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    Text(
-                      '${plan.siteName ?? strings.text('locationNotReported')} · ${strings.text(plan.enabled ? 'published' : 'inactiveStatus')}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 18),
-                    _DetailCard(
-                      title: strings.text('availability'),
-                      value: planAvailabilityLabel(strings, plan),
-                    ),
-                    const SizedBox(height: 12),
-                    _DetailCard(
-                      title: strings.text('validity'),
-                      value: planValidityLabel(strings, plan),
-                    ),
-                    if (context.read<WifiPlanRepository>() is PlanEditor)
-                      TextButton(
-                        onPressed: () async {
-                          final changed = await showModalBottomSheet<bool>(
-                            context: context,
-                            isScrollControlled: true,
-                            builder: (_) => EditPlanSheet(plan: plan),
-                          );
-                          if (changed == true && mounted) {
-                            widget.onChanged?.call();
-                            setState(_load);
-                          }
-                        },
-                        child: Text(strings.text('editWifiPlan')),
-                      ),
-                    const Spacer(),
-                  ],
-                  const Divider(height: 17),
-                  PrimaryButton(
-                    label: strings.text('backToPlans'),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+          actions: [
+            if (context.read<WifiPlanRepository>() is PlanEditor)
+              u.primary(
+                u.edit,
+                ic: Icons.edit_outlined,
+                onPressed: () async {
+                  final changed = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(builder: (_) => EditPlanSheet(plan: p)),
+                  );
+                  if (changed == true && mounted) {
+                    widget.onChanged?.call();
+                    setState(_load);
+                  }
+                },
               ),
-            ),
-          ),
+            u.secondary(u.home, onPressed: () => Navigator.pop(context)),
+          ],
         );
       },
-    );
-  }
-}
-
-class _DetailCard extends StatelessWidget {
-  const _DetailCard({required this.title, required this.value});
-
-  final String title;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.titleSmall),
-              const SizedBox(height: 3),
-              Text(value, style: theme.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

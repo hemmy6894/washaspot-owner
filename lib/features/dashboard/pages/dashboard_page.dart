@@ -93,7 +93,7 @@ class _DashboardShellState extends State<DashboardShell> {
       else
         const _SubscriptionLockedTab(),
       if (hasAccess) const WiFiPlansPage() else const _SubscriptionLockedTab(),
-      if (hasAccess) const SalesPage() else const _SubscriptionLockedTab(),
+      if (hasAccess && _selectedIndex == 3) const SalesPage() else const _SubscriptionLockedTab(),
       if (hasAccess)
         const OwnerSettingsPage()
       else
@@ -105,7 +105,7 @@ class _DashboardShellState extends State<DashboardShell> {
         : _selectedIndex;
     return Scaffold(
       body: IndexedStack(index: selectedIndex, children: pages),
-      bottomNavigationBar: selectedIndex <= 1
+      bottomNavigationBar: selectedIndex <= 1 || selectedIndex == 3
           ? OwnerNavigation(context)
                 .buildBar(hasAccess, _selectTab, selectedIndex)
           : OwnerBottomNavigation(

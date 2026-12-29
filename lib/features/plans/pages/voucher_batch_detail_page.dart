@@ -1,3 +1,6 @@
+import '../voucher_batch_cards.dart';
+import '../plan_display.dart';
+
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -6,16 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:printing/printing.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
-import '../plan_display.dart';
 
 enum _BatchView { detail, export, revoke }
 
@@ -29,7 +24,12 @@ class _BatchDetail {
 
 /// PAGE 22C. Print/export (22B) and revocation review (22D) are local states.
 class VoucherBatchDetailPage extends StatefulWidget {
-  const VoucherBatchDetailPage({super.key, required this.batchId});
+  const VoucherBatchDetailPage({
+    super.key,
+    required this.batchId,
+    this.openExport = false,
+  });
+  final bool openExport;
 
   final String batchId;
 
@@ -54,6 +54,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
   @override
   void initState() {
     super.initState();
+    if (widget.openExport) _view = _BatchView.export;
     _reload();
   }
 
@@ -74,7 +75,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
       throw const OwnerRepositoryException('invalidApiResponse');
     }
     String? siteName;
-    String? planName;
+    String? planName = batch.planName;
     try {
       final site = await sites.fetchSite(batch.siteId);
       if (site.siteId == batch.siteId) siteName = site.name;
@@ -84,7 +85,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
     try {
       final plan = await plans.fetchPlan(batch.planId);
       if (plan.planId == batch.planId && plan.siteId == batch.siteId) {
-        planName = plan.name;
+        planName ??= plan.name;
       }
     } catch (_) {
       // The batch itself remains readable if plan-details permission differs.
@@ -103,13 +104,6 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
         _reload();
       });
     }
-  }
-
-  void _selectTab(int index) {
-    if (_busy) return;
-    final app = context.read<AppController>();
-    Navigator.of(context).pop();
-    app.requestTab(index);
   }
 
   void _showCodes(OwnerVoucherBatch batch) async {
@@ -283,6 +277,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
   }
 
   void _exportAction({bool print = false}) {
+    if (_busy) return;
     final export = _export;
     if (export == null) {
       _createExport();
@@ -305,7 +300,7 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
   }
 
   Future<void> _requestRevocation(OwnerVoucherBatch batch) async {
-    if (!batch.isReady || (batch.unusedCount ?? 0) <= 0) return;
+    if (_busy || !batch.isReady || (batch.unusedCount ?? 0) <= 0) return;
     setState(() {
       _busy = true;
       _errorKey = null;
@@ -370,424 +365,338 @@ class _VoucherBatchDetailPageState extends State<VoucherBatchDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final title = switch (_view) {
-      _BatchView.detail =>
-        context.read<VoucherRepository>() is FixtureOwnerRepository
-            ? strings.text('weekdayBatch')
-            : strings.text('voucherBatch'),
-      _BatchView.export => strings.text('printOrExport'),
-      _BatchView.revoke => strings.text('revokeUnusedCodesQuestion'),
-    };
-    return PopScope(
-      canPop: _view == _BatchView.detail && !_busy,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _view != _BatchView.detail) _back();
+    final u = VoucherLayout(context);
+    return FutureBuilder<_BatchDetail>(
+      future: _detail,
+      builder: (context, snap) {
+        if (snap.hasError) {
+          return u.page(u.batch, [
+            u.error(snap.error, retryAction: () => setState(_reload)),
+          ]);
+        }
+        if (snap.connectionState != ConnectionState.done) {
+          return u.page(u.batch, [u.waiting()]);
+        }
+        final d = snap.requireData, b = d.batch;
+        if (!b.isReady) {
+          return u.page(u.batch, [
+            u.txt(
+              u.strings.text(
+                b.status == 'FAILED' ? 'batchNotCreated' : 'generatingVouchers',
+              ),
+            ),
+            u.secondary(u.check, onPressed: () => setState(_reload)),
+          ]);
+        }
+        return PopScope(
+          canPop: !_busy && _view == _BatchView.detail,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped) _back();
+          },
+          child: switch (_view) {
+            _BatchView.detail => _details(u, d),
+            _BatchView.export => _pdf(u, d),
+            _BatchView.revoke => _cancel(u, d),
+          },
+        );
       },
-      child: Scaffold(
-        appBar: OwnerAppBar(
-          title: title,
-          leading: BackButton(onPressed: _back),
-          showDivider: true,
-        ),
-        bottomNavigationBar: OwnerBottomNavigation(
-          selectedIndex: 2,
-          hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-          onDestinationSelected: _selectTab,
-        ),
-        body: SafeArea(
-          child: FutureBuilder<_BatchDetail>(
-            future: _detail,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                final error = snapshot.error;
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        strings.text(
-                          error is OwnerRepositoryException
-                              ? error.messageKey
-                              : 'apiRequestFailed',
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => setState(_reload),
-                        child: Text(strings.text('retry')),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              final detail = snapshot.data!;
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
-                      children: [
-                        Text(
-                          _subtitle(detail, strings),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                        const SizedBox(height: 22),
-                        if (_errorKey != null) ...[
-                          NoticeCard(
-                            title: strings.text('apiRequestFailed'),
-                            message: strings.text(_errorKey!),
-                            color: context.ownerColors.danger,
-                            surface: context.ownerColors.dangerSurface,
-                            showAccentBar: true,
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-                        if (_view == _BatchView.detail)
-                          _detailBody(detail, strings),
-                        if (_view == _BatchView.export)
-                          _exportBody(detail, strings),
-                        if (_view == _BatchView.revoke)
-                          _revokeBody(detail, strings),
-                      ],
-                    ),
-                  ),
-                  _footer(detail, strings),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
     );
   }
 
-  String _subtitle(_BatchDetail detail, AppStrings strings) {
-    final batch = detail.batch;
-    final displayId =
-        context.read<VoucherRepository>() is FixtureOwnerRepository
-        ? 'VB-001'
-        : voucherBatchReference(batch.batchId);
-    final site = detail.siteName ?? strings.text('locationNotReported');
-    final plan = detail.planName;
-    return _view == _BatchView.revoke
-        ? '$displayId · $site'
-        : '$displayId · $site${plan == null ? '' : ' · $plan'}';
-  }
-
-  Widget _detailBody(_BatchDetail detail, AppStrings strings) {
-    final batch = detail.batch;
-    final theme = Theme.of(context);
-    if (!batch.isReady) {
-      return NoticeCard(
-        title: strings.text(
-          batch.status == 'FAILED' ? 'batchNotCreated' : 'generatingVouchers',
-        ),
-        message: strings.text(
-          batch.status == 'FAILED'
-              ? 'voucherBatchFailed'
-              : 'voucherBatchPending',
-        ),
-        color: batch.status == 'FAILED'
-            ? context.ownerColors.danger
-            : context.ownerColors.warning,
-        surface: batch.status == 'FAILED'
-            ? context.ownerColors.dangerSurface
-            : context.ownerColors.warningSurface,
-        showAccentBar: true,
-      );
+  void _open(_BatchView next) {
+    if (!_busy) {
+      setState(() {
+        _view = next;
+        _errorKey = null;
+      });
     }
-    return Card(
-      child: InkWell(
-        onTap: _busy ? null : () => _showCodes(batch),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                strings.text('vouchersIssuedDynamic', {
-                  'count': batch.voucherCount,
-                }),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                strings.text('redeemedUnusedDynamic', {
-                  'redeemed': batch.redeemedCount ?? '—',
-                  'unused': batch.unusedCount ?? '—',
-                }),
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(
-                    Icons.qr_code_2_rounded,
-                    size: 19,
-                    color: context.ownerColors.accent,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      strings.text('viewUnusedCodes'),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: context.ownerColors.accent,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: context.ownerColors.accent,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
-  Widget _exportBody(_BatchDetail detail, AppStrings strings) {
-    if (!detail.batch.isReady) return _detailBody(detail, strings);
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NoticeCard(
-          title: strings.text('vouchersReadyDynamic', {
-            'count': detail.batch.voucherCount,
-          }),
-          message: strings.text('printWillNotGenerateAgain'),
-          color: context.ownerColors.success,
-          surface: context.ownerColors.successSurface,
-          showAccentBar: true,
+  Widget _details(VoucherLayout u, _BatchDetail d) {
+    final b = d.batch, unused = d.batch.unusedCount;
+    final left = unused != null && unused > 0;
+    return u.page(
+      u.batch,
+      [
+        u.marker(
+          '${d.siteName ?? '—'}  ·  ${b.createdAt == null ? voucherBatchReference(b.batchId) : u.when(b.createdAt, time: true)}',
+          Icons.place_outlined,
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Text(
-                    strings.text('printPreview'),
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.onPrimary,
-                    ),
-                  ),
+        u.gap(19),
+        u.box(
+          u.col([
+            u.lane([
+              Expanded(
+                child: u.txt(
+                  d.planName ?? u.strings.text('voucherBatch'),
+                  20,
+                  u.ink,
+                  heavy,
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            strings.text('demoOnly'),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: context.ownerColors.accent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            strings.text('sampleLayoutOnly'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            strings.text('notRedeemable'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: 69,
-                      height: 69,
-                      decoration: BoxDecoration(
-                        color: theme.scaffoldBackgroundColor,
-                        border: Border.all(color: theme.colorScheme.outline),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Center(
-                        child: Text(
-                          strings.text('qrPreview'),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: context.ownerColors.accent,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-              ],
-            ),
+              ),
+              u.badge(u.l('Ready', 'Tayari')),
+            ]),
+            u.gap(5),
+            u.txt(u.money(b.priceAmount, b.currency), 15, u.muted),
+            u.gap(23),
+            u.lane([
+              u.score(
+                Icons.confirmation_number_outlined,
+                '${b.voucherCount}',
+                u.l('Issued', 'Jumla'),
+              ),
+              u.score(
+                Icons.check_circle_outline,
+                '${b.redeemedCount ?? '—'}',
+                u.l('Used', 'Zimetumika'),
+              ),
+              u.score(
+                Icons.sell_outlined,
+                '${unused ?? '—'}',
+                u.l('Unused', 'Zimebaki'),
+              ),
+            ]),
+            if (b.redeemedCount != null) ...[u.gap(19), u.usage(b, height: 8)],
+            if ((b.revokedCount ?? 0) > 0)
+              u.detail(u.l('Cancelled', 'Zilizofutwa'), '${b.revokedCount}'),
+          ]),
+        ),
+        u.gap(24),
+        u.h(u.l('Manage batch', 'Simamia kundi')),
+        u.gap(12),
+        u.group([
+          u.item(
+            Icons.visibility_outlined,
+            u.l('View codes', 'Angalia misimbo'),
+            u.l('Keep them private.', 'Weka misimbo kwa siri.'),
+            onTap: _busy ? null : () => _showCodes(b),
           ),
-        ),
-        if (_export != null) ...[
-          const SizedBox(height: 12),
-          Text(strings.text('exportStatus', {'status': _export!.status})),
-          if (_export!.status == 'PENDING')
-            Text(
-              strings.text('voucherExportNotReady'),
-              style: theme.textTheme.bodySmall,
+          if (left)
+            u.item(
+              Icons.block,
+              u.l('Cancel unused vouchers', 'Futa vocha zilizobaki'),
+              u.l('$unused eligible', 'Vocha $unused'),
+              red: true,
+              onTap: () => _open(_BatchView.revoke),
             ),
-        ],
+        ]),
+        if (_busy) u.waiting(),
+        if (_errorKey != null) u.issue(_errorKey!),
+      ],
+      onBack: _back,
+      actions: [
+        if (unused != 0)
+          u.primary(
+            u.printLabel,
+            ic: Icons.print_outlined,
+            onPressed: _busy ? null : () => _open(_BatchView.export),
+          ),
+        u.secondary(u.vouchers, onPressed: _busy ? null : _back),
       ],
     );
   }
 
-  Widget _revokeBody(_BatchDetail detail, AppStrings strings) {
-    final batch = detail.batch;
-    final result = _revocation;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NoticeCard(
-          title: strings.text('unusedVouchersDynamic', {
-            'count': batch.unusedCount ?? 0,
-          }),
-          message: strings.text('redeemedNotIncluded'),
-          color: context.ownerColors.warning,
-          surface: context.ownerColors.warningSurface,
-          showAccentBar: true,
+  Widget _pdf(VoucherLayout u, _BatchDetail d) {
+    final b = d.batch, n = b.unusedCount, status = _export?.status;
+    final ready = status == 'READY',
+        pending = status == 'PENDING',
+        failed = status == 'FAILED' || status == 'EXPIRED';
+    final action = ready
+        ? u.l('Download PDF', 'Pakua PDF')
+        : pending
+        ? u.check
+        : failed
+        ? u.retry
+        : u.l('Prepare PDF', 'Andaa PDF');
+    return u.page(
+      u.printLabel,
+      [
+        u.marker(
+          u.label(d.planName ?? u.batch, b.voucherCount),
+          Icons.confirmation_number_outlined,
         ),
-        if (result != null) ...[
-          const SizedBox(height: 12),
-          NoticeCard(
-            title: result.status == 'CONFIRMED' && result.revokedCount > 0
-                ? strings.text('revocationConfirmed', {
-                    'count': result.revokedCount,
+        u.gap(21),
+        if (ready) ...[
+          u.banner(
+            Icons.done,
+            u.l('PDF ready', 'PDF iko tayari'),
+            u.l('Keep this file private.', 'Weka faili hili kwa siri.'),
+          ),
+          u.gap(15),
+        ] else if (status != null) ...[
+          u.banner(
+            Icons.info_outline,
+            pending
+                ? u.l('Preparing PDF', 'PDF inaandaliwa')
+                : status == 'EXPIRED'
+                ? u.l('PDF expired', 'Muda wa PDF umeisha')
+                : u.l('PDF unavailable', 'PDF haipatikani'),
+            u.strings.text('voucherExportNotReady'),
+            warn: true,
+          ),
+          u.gap(15),
+        ],
+        if (n != null)
+          u.pdf((n / 6).ceil())
+        else
+          u.txt('PDF  ·  A4', 20, u.ink, heavy),
+        u.gap(19),
+        u.rows([
+          (u.loc, d.siteName ?? '—'),
+          (u.l('Vouchers', 'Vocha'), '${n ?? '—'}'),
+          (u.priceLabel, u.money(b.priceAmount, b.currency)),
+        ]),
+        u.gap(19),
+        u.note(
+          Icons.lock_outline_rounded,
+          u.l(
+            'The PDF contains working voucher codes.',
+            'PDF ina misimbo ya vocha halisi.',
+          ),
+        ),
+        if (_errorKey != null) u.issue(_errorKey!),
+      ],
+      onBack: _back,
+      actions: [
+        u.primary(
+          action,
+          ic: ready
+              ? Icons.download_rounded
+              : pending
+              ? Icons.refresh
+              : Icons.picture_as_pdf_outlined,
+          loading: _busy,
+          onPressed: n == 0 ? null : () => _exportAction(),
+        ),
+        if (ready)
+          u.secondary(
+            u.strings.text('printThisBatch'),
+            onPressed: _busy ? null : () => _exportAction(print: true),
+          ),
+        u.secondary(
+          u.l('Back to batch', 'Rudi kwenye kundi'),
+          onPressed: _busy ? null : _back,
+        ),
+      ],
+    );
+  }
+
+  Widget _cancel(VoucherLayout u, _BatchDetail d) {
+    final b = d.batch, n = b.unusedCount ?? 0, r = _revocation;
+    final pending = r?.status == 'PENDING';
+    final confirmed =
+        r != null &&
+        r.status == 'CONFIRMED' &&
+        r.revokedCount > 0 &&
+        r.revokedCount == r.requestedCount;
+    return u.page(
+      u.l('Cancel vouchers', 'Futa vocha'),
+      [
+        u.marker(
+          '${d.siteName ?? '—'}  ·  ${d.planName ?? u.batch}',
+          Icons.place_outlined,
+        ),
+        u.gap(21),
+        if (r == null) ...[
+          u.box(
+            u.col([
+              u.gap(12),
+              Center(
+                child: u.disc(
+                  Icons.block,
+                  d: 62,
+                  r: 32,
+                  fill: u.v.dangerSurface,
+                  tint: u.v.danger,
+                ),
+              ),
+              u.gap(20),
+              u.txt(
+                u.l('Cancel $n unused vouchers?', 'Futa vocha $n zilizobaki?'),
+                21,
+                u.ink,
+                heavy,
+                TextAlign.center,
+              ),
+              u.gap(11),
+              u.txt(
+                u.l(
+                  'Guests will no longer be able to use these codes.',
+                  'Wageni hawataweza kutumia misimbo hii tena.',
+                ),
+                15,
+                u.muted,
+                reg,
+                TextAlign.center,
+              ),
+              u.gap(17),
+              u.line(),
+              u.detail(
+                u.l('Already used', 'Zilizotumika'),
+                '${b.redeemedCount ?? '—'}',
+              ),
+              u.line(),
+              u.detail(u.l('To cancel', 'Zitakazofutwa'), '$n'),
+            ]),
+            y: 19,
+          ),
+          u.gap(19),
+          u.note(
+            Icons.info_outline,
+            u.l(
+              'Active passes keep their expiry time.',
+              'Muda wa vifurushi vinavyotumika hautabadilika.',
+            ),
+          ),
+        ] else
+          u.banner(
+            confirmed ? Icons.done : Icons.info_outline,
+            confirmed
+                ? u.strings.text('revocationConfirmed', {
+                    'count': r.revokedCount,
                   })
-                : strings.text('revocationStatus', {'status': result.status}),
-            message: result.status == 'PENDING'
-                ? strings.text('revocationPending')
-                : result.status == 'CONFIRMED' && result.revokedCount > 0
-                ? strings.text('revocationConfirmedDetail')
-                : strings.text('noAppliedStatusYet'),
-            color: result.status == 'CONFIRMED' && result.revokedCount > 0
-                ? context.ownerColors.success
-                : context.ownerColors.warning,
-            surface: result.status == 'CONFIRMED' && result.revokedCount > 0
-                ? context.ownerColors.successSurface
-                : context.ownerColors.warningSurface,
-            showAccentBar: true,
+                : pending
+                ? u.l('Pending', 'Inasubiri')
+                : u.l('Not confirmed', 'Haijathibitishwa'),
+            u.strings.text(
+              pending
+                  ? 'revocationPending'
+                  : confirmed
+                  ? 'revocationConfirmedDetail'
+                  : 'noAppliedStatusYet',
+            ),
+            warn: !confirmed,
           ),
-        ],
+        if (_errorKey != null) u.issue(_errorKey!),
       ],
-    );
-  }
-
-  Widget _footer(_BatchDetail detail, AppStrings strings) {
-    final batch = detail.batch;
-    final ready = batch.isReady;
-    final firstLabel = switch (_view) {
-      _BatchView.detail => strings.text('printOrExportExistingBatch'),
-      _BatchView.export =>
-        _export == null
-            ? strings.text('downloadPrintablePdf')
-            : switch (_export!.status) {
-                'PENDING' => strings.text('checkExportStatus'),
-                'READY' => strings.text('downloadPrintablePdf'),
-                _ => strings.text('retryExport'),
-              },
-      _BatchView.revoke =>
-        _revocation == null
-            ? strings.text('confirmRevocation')
-            : _revocation!.status == 'PENDING'
-            ? strings.text('checkRevocationStatus')
-            : strings.text('done'),
-    };
-    final secondLabel = switch (_view) {
-      _BatchView.detail => strings.text('reviewRevokeUnused'),
-      _BatchView.export => strings.text('printThisBatch'),
-      _BatchView.revoke => strings.text('keepVoucherCodes'),
-    };
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outline),
+      onBack: _back,
+      actions: [
+        if (r == null)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffa32c24),
+              minimumSize: const Size(0, 53),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+            ),
+            onPressed: _busy || n <= 0 ? null : () => _requestRevocation(b),
+            child: u.txt(
+              u.l('Cancel $n vouchers', 'Futa vocha $n'),
+              16,
+              white,
+              bold,
+            ),
+          )
+        else if (pending)
+          u.primary(u.check, onPressed: _checkRevocation, loading: _busy),
+        u.secondary(
+          r == null
+              ? u.l('Keep vouchers', 'Usifute vocha')
+              : u.l('Back to batch', 'Rudi kwenye kundi'),
+          onPressed: _busy ? null : _back,
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PrimaryButton(
-            label: firstLabel,
-            cornerRadius: 12,
-            backgroundColor: _view == _BatchView.revoke
-                ? context.ownerColors.danger
-                : null,
-            foregroundColor: _view == _BatchView.revoke
-                ? Theme.of(context).colorScheme.onError
-                : null,
-            isLoading: _busy,
-            enabled:
-                !_busy &&
-                ready &&
-                (_view != _BatchView.revoke || (batch.unusedCount ?? 0) > 0),
-            onPressed: () {
-              if (_view == _BatchView.detail) {
-                setState(() {
-                  _view = _BatchView.export;
-                  _errorKey = null;
-                });
-              } else if (_view == _BatchView.export) {
-                _exportAction();
-              } else if (_revocation == null) {
-                _requestRevocation(batch);
-              } else if (_revocation!.status == 'PENDING') {
-                _checkRevocation();
-              } else {
-                _back();
-              }
-            },
-          ),
-          const SizedBox(height: 2),
-          SecondaryTextButton(
-            label: secondLabel,
-            foregroundColor: context.ownerColors.accent,
-            onPressed:
-                _busy ||
-                    (_view == _BatchView.detail &&
-                        (!ready || (batch.unusedCount ?? 0) <= 0))
-                ? null
-                : () {
-                    if (_view == _BatchView.detail) {
-                      setState(() {
-                        _view = _BatchView.revoke;
-                        _errorKey = null;
-                      });
-                    } else if (_view == _BatchView.export) {
-                      _exportAction(print: true);
-                    } else {
-                      _back();
-                    }
-                  },
-          ),
-        ],
-      ),
+      ],
     );
   }
 }

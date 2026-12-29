@@ -1,23 +1,19 @@
+import '../plan_layout.dart';
+
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_controller.dart';
 import '../../../app/app_strings.dart';
-import '../../../app/washaspot_theme.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/owner_bottom_navigation.dart';
-import '../../../shared/widgets/primary_button.dart';
-import '../../../shared/widgets/secondary_text_button.dart';
 import '../plan_duration.dart';
 import 'wifi_plan_detail_page.dart';
 
 class CreateWiFiPlanPage extends StatefulWidget {
-  const CreateWiFiPlanPage({super.key, this.siteId});
+  const CreateWiFiPlanPage({super.key, this.siteId, this.initialSiteId});
+  final String? initialSiteId;
   final String? siteId;
 
   @override
@@ -30,6 +26,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
   late Future<List<OwnerSite>> _sites;
   String? _selectedSiteId;
   String? _selectedSiteName;
+  String? _wifi;
   PlanDuration _duration = const PlanDuration(24, PlanUnit.hour);
   bool _automaticName = true;
   String? _errorKey;
@@ -48,6 +45,7 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
     _nameController = TextEditingController(
       text: _duration.defaultName(AppStrings.read(context)),
     );
+
     _loadSites();
   }
 
@@ -157,277 +155,162 @@ class _CreateWiFiPlanPageState extends State<CreateWiFiPlanPage> {
     }
   }
 
-  void _selectTab(int index) {
-    if (_isSaving) return;
-    final app = context.read<AppController>();
-    Navigator.of(context).pop(_createdPlan != null);
-    app.requestTab(index);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final isReview = _step == 'review';
-    final isPublished = _step == 'published';
-    final siteName =
-        _createdPlan?.siteName ??
-        _selectedSiteName ??
-        strings.text('locationNotReported');
-    return Scaffold(
-      appBar: OwnerAppBar(
-        title: strings.text(
-          isPublished
-              ? 'planPublished'
-              : isReview
-              ? 'reviewWifiPlan'
-              : 'createPlan',
-        ),
-        leading: BackButton(onPressed: _back),
-        showDivider: true,
-      ),
-      bottomNavigationBar: OwnerBottomNavigation(
-        selectedIndex: 2,
-        hasAccess: context.watch<AppController>().hasSubscriptionAccess,
-        onDestinationSelected: _selectTab,
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: isPublished
-                      ? [
-                          Text(siteName, style: theme.textTheme.bodySmall),
-                          const SizedBox(height: 18),
-                          NoticeCard(
-                            title: _createdPlan!.name,
-                            message: strings.text('planNowAvailable'),
-                            color: context.ownerColors.success,
-                            surface: context.ownerColors.successSurface,
-                            icon: null,
-                            showAccentBar: true,
-                          ),
-                        ]
-                      : isReview
-                      ? [
-                          Text(
-                            strings.text('newPlanNotPublished'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 18),
-                          _PlanReviewCard(
-                            title: _nameController.text.trim(),
-                            detail:
-                                '$siteName · ${strings.text('voucherOnlinePaymentForm')}',
-                          ),
-                          const SizedBox(height: 12),
-                          _PlanReviewCard(
-                            title:
-                                '${strings.text('guestPrice')} · TZS ${_priceController.text.trim()}',
-                            detail:
-                                '${_duration.label(strings)} ${strings.text('fromFirstSignIn')}',
-                          ),
-                        ]
-                      : [
-                          Text(
-                            strings.text('setGuestPassRules'),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 22),
-                          Text(
-                            strings.text('planName'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: _nameController,
-                            onChanged: (_) => _automaticName = false,
-                            maxLength: 120,
-                            decoration: const InputDecoration(counterText: ''),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            strings.text('location'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 6),
-                          FutureBuilder<List<OwnerSite>>(
-                            future: _sites,
-                            builder: (context, snapshot) {
-                              if (snapshot.connectionState !=
-                                  ConnectionState.done) {
-                                return const LinearProgressIndicator();
-                              }
-                              if (snapshot.hasError) {
-                                final error = snapshot.error;
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      strings.text(
-                                        error is OwnerRepositoryException
-                                            ? error.messageKey
-                                            : 'apiRequestFailed',
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: () => setState(_loadSites),
-                                      child: Text(strings.text('retry')),
-                                    ),
-                                  ],
-                                );
-                              }
-                              final sites =
-                                  snapshot.data ?? const <OwnerSite>[];
-                              if (sites.isEmpty) {
-                                return Text(strings.text('noLocationsYet'));
-                              }
-                              final selected =
-                                  sites.any(
-                                    (site) => site.siteId == _selectedSiteId,
-                                  )
-                                  ? sites.firstWhere(
-                                      (site) => site.siteId == _selectedSiteId,
-                                    )
-                                  : sites.first;
-                              _selectedSiteId = selected.siteId;
-                              _selectedSiteName = selected.name;
-                              return DropdownButtonFormField<String>(
-                                isExpanded: true,
-                                initialValue: selected.siteId,
-                                items: [
-                                  for (final site in sites)
-                                    DropdownMenuItem(
-                                      value: site.siteId,
-                                      child: Text(
-                                        site.name,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                ],
-                                onChanged: (value) {
-                                  if (value == null) return;
-                                  final site = sites.firstWhere(
-                                    (item) => item.siteId == value,
-                                  );
-                                  setState(() {
-                                    _selectedSiteId = site.siteId;
-                                    _selectedSiteName = site.name;
-                                  });
-                                },
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 18),
-                          PlanDurationFields(
-                            value: _duration,
-                            onChanged: (duration) => setState(() {
-                              _duration = duration;
-                              if (_automaticName && duration.isValid) {
-                                _nameController.text = duration.defaultName(
-                                  strings,
-                                );
-                              }
-                            }),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            strings.text('guestPrice'),
-                            style: theme.textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 6),
-                          TextField(
-                            controller: _priceController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              prefixText: 'TZS ',
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _PlanReviewCard(
-                            title: strings.text('expiryRule'),
-                            detail:
-                                '${strings.text('startsOnFirstSignIn')} ${strings.text('expiryNeverPauses')}',
-                          ),
-                        ],
-                ),
-              ),
-              const Divider(height: 17),
-              if (_errorKey case final error?) ...[
-                Text(
-                  strings.text(error),
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-                const SizedBox(height: 8),
-              ],
-              PrimaryButton(
-                label: strings.text(
-                  isPublished
-                      ? 'viewWifiPlan'
-                      : isReview
-                      ? 'publishPlan'
-                      : 'previewAndPublish',
-                ),
-                onPressed: isPublished
-                    ? () => Navigator.of(context).push<void>(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              WiFiPlanDetailPage(planId: _createdPlan!.planId),
-                        ),
-                      )
-                    : isReview
-                    ? _publish
-                    : _duration.isValid
-                    ? _review
-                    : null,
-                isLoading: _isSaving,
-              ),
-              if (isReview || isPublished) ...[
-                const SizedBox(height: 5),
-                SecondaryTextButton(
-                  label: strings.text(
-                    isReview ? 'backToEdit' : 'backToPlansShort',
+    final u = PlanLayout(context), strings = u.strings;
+    final live = _step == 'published', review = _step == 'review';
+    final page = u.page(
+      live
+          ? u.l('Plan published', 'Kifurushi kimechapishwa')
+          : review
+          ? u.l('Review plan', 'Kagua kifurushi')
+          : u.add,
+      [
+        if (review || live)
+          ...u.summary(
+            location: _createdPlan?.siteName ?? _selectedSiteName ?? '—',
+            wifi: _createdPlan?.guestWifiName ?? _wifi,
+            name: _nameController.text.trim(),
+            amount: u.money(_price),
+            period: _duration.label(strings),
+            seconds: _duration.seconds,
+            enabled: _createdPlan?.enabled,
+            live: live,
+            speed: _createdPlan?.bandwidthProfileName,
+          )
+        else ...[
+          u.input(
+            u.l('Plan name', 'Jina la kifurushi'),
+            _nameController,
+            Icons.wifi_rounded,
+            changed: (_) => _automaticName = false,
+          ),
+          FutureBuilder<List<OwnerSite>>(
+            future: _sites,
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return u.error(
+                  snap.error,
+                  retryAction: () => setState(_loadSites),
+                );
+              }
+              if (!snap.hasData) return const LinearProgressIndicator();
+              final sites = snap.data!;
+              if (sites.isEmpty) {
+                return u.pad(
+                  u.txt(
+                    u.l('Add a location first.', 'Ongeza eneo kwanza.'),
+                    15,
+                    u.muted,
                   ),
-                  foregroundColor: context.ownerColors.accent,
-                  onPressed: _isSaving ? null : _back,
-                ),
-              ],
-            ],
+                  0,
+                  15,
+                );
+              }
+              void select(OwnerSite s) {
+                _selectedSiteId = s.siteId;
+                _selectedSiteName = s.name;
+                _wifi = s.guestWifiName;
+              }
+
+              select(
+                sites
+                        .where(
+                          (s) =>
+                              s.siteId ==
+                              (_selectedSiteId ?? widget.initialSiteId),
+                        )
+                        .firstOrNull ??
+                    sites.first,
+              );
+              return u.dropdown(
+                u.loc,
+                _selectedSiteId,
+                {for (final s in sites) s.siteId: s.name},
+                (id) {
+                  if (id != null) {
+                    setState(
+                      () => select(sites.firstWhere((s) => s.siteId == id)),
+                    );
+                  }
+                },
+                icon: Icons.place_outlined,
+              );
+            },
           ),
+          PlanDurationFields(
+            value: _duration,
+            onChanged: (value) => setState(() {
+              _duration = value;
+              if (_automaticName && value.isValid) {
+                _nameController.text = value.defaultName(strings);
+              }
+            }),
+          ),
+          u.input(
+            u.priceLabel,
+            _priceController,
+            Icons.payments_outlined,
+            prefix: 'TZS     ',
+            keyboard: TextInputType.number,
+          ),
+          u.note(
+            Icons.schedule_outlined,
+            u.l(
+              'Time starts when a guest first signs in.',
+              'Muda unaanza mgeni anapoingia kwa mara ya kwanza.',
+            ),
+          ),
+        ],
+        if (_errorKey != null) u.issue(_errorKey!),
+      ],
+      onBack: _back,
+      actions: [
+        u.primary(
+          live
+              ? u.l('View plan', 'Angalia kifurushi')
+              : review
+              ? u.l('Publish plan', 'Chapisha kifurushi')
+              : u.l('Review plan', 'Kagua kifurushi'),
+          arrow: !review && !live,
+          ic: live
+              ? Icons.wifi
+              : review
+              ? Icons.done
+              : null,
+          loading: _isSaving,
+          onPressed: live
+              ? () async {
+                  await Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          WiFiPlanDetailPage(planId: _createdPlan!.planId),
+                    ),
+                  );
+                  if (mounted) _back();
+                }
+              : review
+              ? _publish
+              : _duration.isValid
+              ? _review
+              : null,
         ),
-      ),
+        u.secondary(
+          live
+              ? u.home
+              : review
+              ? u.l('Back to edit', 'Rudi kuhariri')
+              : u.cancel,
+          onPressed: _isSaving ? null : _back,
+        ),
+      ],
     );
-  }
-}
-
-class _PlanReviewCard extends StatelessWidget {
-  const _PlanReviewCard({required this.title, required this.detail});
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: double.infinity,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: theme.textTheme.titleSmall),
-              const SizedBox(height: 3),
-              Text(detail, style: theme.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
+    return PopScope(
+      canPop: !_isSaving && !review,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _back();
+      },
+      child: page,
     );
   }
 }

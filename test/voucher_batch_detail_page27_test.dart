@@ -188,28 +188,59 @@ Future<void> _open(WidgetTester tester, _VoucherApi api) async {
 }
 
 void main() {
+  for (final status in ['EXPIRED', 'FAILED']) {
+    testWidgets(
+      '22B $status requires explicit retry and never issues another batch',
+      (tester) async {
+        final api = _VoucherApi()..exportStatus = status;
+        await _open(tester, api);
+        for (final label in [
+          'Print or export',
+          'Prepare PDF',
+          'Check status',
+        ]) {
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.text(status == 'EXPIRED' ? 'PDF expired' : 'PDF unavailable'),
+          findsOneWidget,
+        );
+        expect(find.text('Download PDF'), findsNothing);
+        await tester.tap(find.text('Try again'));
+        await tester.pumpAndSettle();
+        expect(api.exportCreates, 1);
+        await tester.tap(find.text('Prepare PDF'));
+        await tester.pumpAndSettle();
+        expect(api.exportCreates, 2);
+        expect(api.exportKeys[0], isNot(api.exportKeys[1]));
+        expect(api.batchCreates, 0);
+      },
+    );
+  }
+
   testWidgets('22B reuses one export key and only polls the saved ID', (
     tester,
   ) async {
     final api = _VoucherApi()..failFirstExport = true;
     await _open(tester, api);
-    expect(find.text('20 issued'), findsOneWidget);
-    await tester.tap(find.text('Print or export existing batch'));
+    expect(find.text('20'), findsOneWidget);
+    await tester.tap(find.text('Print or export'));
     await tester.pumpAndSettle();
-    expect(find.text('DEMO1234'), findsOneWidget);
-    expect(find.text('Not redeemable'), findsOneWidget);
-    await tester.tap(find.text('Download printable PDF'));
+    expect(find.text('PDF  ·  A4'), findsOneWidget);
+    expect(find.text('6 per page'), findsOneWidget);
+    await tester.tap(find.text('Prepare PDF'));
     await tester.pumpAndSettle();
     expect(api.exportCreates, 1);
-    await tester.tap(find.text('Download printable PDF'));
+    await tester.tap(find.text('Prepare PDF'));
     await tester.pumpAndSettle();
     expect(api.exportCreates, 2);
     expect(api.exportKeys[0], api.exportKeys[1]);
-    expect(find.text('Export status: PENDING'), findsOneWidget);
+    expect(find.text('Preparing PDF'), findsOneWidget);
     api.exportStatus = 'READY';
-    await tester.tap(find.text('Check export status'));
+    await tester.tap(find.text('Check status'));
     await tester.pumpAndSettle();
-    expect(find.text('Export status: READY'), findsOneWidget);
+    expect(find.text('PDF ready'), findsOneWidget);
     expect(api.exportReads, 1);
     expect(api.batchCreates, 0);
   });
@@ -219,18 +250,18 @@ void main() {
   ) async {
     final api = _VoucherApi();
     await _open(tester, api);
-    await tester.tap(find.text('Review revocation of unused codes'));
+    await tester.tap(find.text('Cancel unused vouchers'));
     await tester.pumpAndSettle();
-    expect(find.text('17 unused vouchers affected'), findsOneWidget);
-    await tester.tap(find.text('Confirm revocation'));
+    expect(find.text('Cancel 17 unused vouchers?'), findsOneWidget);
+    await tester.tap(find.text('Cancel 17 vouchers'));
     await tester.pumpAndSettle();
     expect(find.textContaining('private RADIUS'), findsOneWidget);
     expect(find.textContaining('unused codes were revoked'), findsNothing);
     expect(api.revokeCreates, 1);
     expect(api.batchCreates, 0);
-    await tester.tap(find.text('Keep voucher codes'));
+    await tester.tap(find.text('Keep vouchers'));
     await tester.pumpAndSettle();
-    expect(find.text('20 issued'), findsOneWidget);
+    expect(find.text('20'), findsOneWidget);
   });
 
   testWidgets('22D remains pending until same revocation ID confirms', (
@@ -238,9 +269,9 @@ void main() {
   ) async {
     final api = _VoucherApi()..revokeBlocked = false;
     await _open(tester, api);
-    await tester.tap(find.text('Review revocation of unused codes'));
+    await tester.tap(find.text('Cancel unused vouchers'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm revocation'));
+    await tester.tap(find.text('Cancel 17 vouchers'));
     await tester.pumpAndSettle();
     expect(
       find.textContaining('Revocation request is pending'),
@@ -248,7 +279,7 @@ void main() {
     );
     expect(find.text('17 unused codes were revoked.'), findsNothing);
     api.revocationStatus = 'CONFIRMED';
-    await tester.tap(find.text('Check revocation status'));
+    await tester.tap(find.text('Check status'));
     await tester.pumpAndSettle();
     expect(find.text('17 unused codes were revoked.'), findsOneWidget);
     expect(api.revokeCreates, 1);
@@ -266,11 +297,8 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Generating vouchers'), findsWidgets);
-    expect(find.text('Print or export existing batch'), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    expect(find.text('Print or export'), findsNothing);
+    expect(find.text('Cancel unused vouchers'), findsNothing);
     expect(api.batchCreates, 0);
   });
 }

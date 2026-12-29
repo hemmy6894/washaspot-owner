@@ -209,23 +209,26 @@ void main() {
     final api = _BandwidthApi();
     await _open(tester, api);
     expect(find.text('Standard'), findsWidgets);
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
-    expect(find.text('Standard · Mikocheni'), findsOneWidget);
-    expect(find.text('Guest access expiry is unchanged'), findsOneWidget);
+    expect(find.text('Mikocheni'), findsOneWidget);
+    expect(find.text('Preview only'), findsOneWidget);
     expect(api.previews, 1);
     expect(api.creates, 0);
     expect(api.updates, 0);
-    await tester.tap(find.text('Confirm deployment'));
-    await tester.pumpAndSettle();
-    expect(find.text('Deployment unavailable'), findsOneWidget);
+    expect(find.text('Confirm deployment'), findsNothing);
+    expect(
+      find.text('Speed changes are unavailable on this router.'),
+      findsOneWidget,
+    );
     expect(api.deployments, 0);
     expect(find.text('Bandwidth deployment'), findsNothing);
     await tester.tap(find.text('Back to profile'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('View policy history'));
+    await tester.tap(find.text('Speed history'));
     await tester.pumpAndSettle();
-    expect(find.text('Verification pending'), findsOneWidget);
+    expect(find.text('Pending'), findsNothing);
+    expect(find.text('Verified'), findsNothing);
     expect(api.historyReads, 1);
     await tester.tap(find.text('Check status'));
     await tester.pumpAndSettle();
@@ -236,24 +239,24 @@ void main() {
   testWidgets('21 new profile retry reuses key before review', (tester) async {
     final api = _BandwidthApi()..failFirstCreate = true;
     await _open(tester, api);
-    await tester.tap(find.byTooltip('Choose bandwidth profile'));
+    await tester.tap(find.byTooltip('Speed profile'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Create new profile'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), 'Premium');
     await tester.enterText(find.byType(TextField).at(1), '20');
     await tester.enterText(find.byType(TextField).at(2), '10');
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
-    expect(find.text('Review deployment'), findsOneWidget);
+    expect(find.text('Review speed'), findsOneWidget);
     expect(api.creates, 1);
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
     expect(api.creates, 2);
     expect(api.createKeys.first, isNotEmpty);
     expect(api.createKeys.last, api.createKeys.first);
     expect(api.previews, 1);
-    expect(find.text('Premium · Mikocheni'), findsOneWidget);
+    expect(find.text('Premium'), findsOneWidget);
   });
 
   testWidgets('21 denied read retries; empty plans cannot write', (
@@ -269,7 +272,7 @@ void main() {
     api.emptyPlans = true;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
     expect(
       find.text('Create a Wi-Fi plan before reviewing deployment.'),
@@ -288,7 +291,7 @@ void main() {
       mode: 'dark',
       size: const Size(320, 568),
     );
-    await tester.tap(find.text('Tazama historia ya sera'));
+    await tester.tap(find.text('Historia ya kasi'));
     await tester.pumpAndSettle();
     expect(find.text('Utekelezaji wa kasi'), findsNothing);
     expect(api.historyReads, 1);
@@ -300,13 +303,13 @@ void main() {
   ) async {
     final api = _BandwidthApi()..secondPlan = true;
     await _open(tester, api);
-    await tester.tap(find.text('Review impact'));
+    await tester.tap(find.text('24-hour Wi-Fi'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('48-hour pass'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
-    expect(find.text('Standard · Sinza'), findsOneWidget);
+    expect(find.text('Sinza'), findsOneWidget);
     expect(api.previews, 1);
     expect(api.creates, 0);
   });
@@ -314,10 +317,10 @@ void main() {
   testWidgets('21A requires a matching saved impact preview', (tester) async {
     final api = _BandwidthApi()..badPreview = true;
     await _open(tester, api);
-    await tester.tap(find.text('Review deployment'));
+    await tester.tap(find.text('Review speed'));
     await tester.pumpAndSettle();
-    expect(find.text('Bandwidth profile'), findsOneWidget);
-    expect(find.text('Review deployment'), findsOneWidget);
+    expect(find.text('Speed settings'), findsOneWidget);
+    expect(find.text('Review speed'), findsOneWidget);
     expect(
       find.text('WashaSpot returned an unexpected response.'),
       findsOneWidget,
@@ -337,10 +340,10 @@ void main() {
         },
       ];
     await _open(tester, api);
-    await tester.tap(find.text('View policy history'));
+    await tester.tap(find.text('Speed history'));
     await tester.pumpAndSettle();
     expect(find.text('Verified'), findsOneWidget);
-    expect(find.text('Verification pending'), findsNothing);
+    expect(find.text('Pending'), findsNothing);
     await tester.tap(find.text('Back to profile'));
     await tester.pumpAndSettle();
     api.historyItems = [
@@ -350,7 +353,7 @@ void main() {
         'completed_at': '2026-12-20T09:25:00+03:00',
       },
     ];
-    await tester.tap(find.text('View policy history'));
+    await tester.tap(find.text('Speed history'));
     await tester.pumpAndSettle();
     expect(find.text('Failed'), findsOneWidget);
     expect(find.text('Verified'), findsNothing);

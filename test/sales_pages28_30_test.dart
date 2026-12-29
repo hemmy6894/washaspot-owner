@@ -101,11 +101,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.text('You do not have permission to perform this action.'),
-      findsOneWidget,
-    );
-    expect(find.text('Payment confirmed'), findsNothing);
+    expect(find.text('Access restricted'), findsOneWidget);
+    expect(find.text('Confirmed'), findsNothing);
   });
 
   testWidgets('payment list loads the next page and disables empty selection', (
@@ -130,27 +127,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sales'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'View and reconcile payments'),
-    );
+    await tester.tap(find.text('See all'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Order 104'), findsWidgets);
+    expect(find.textContaining('TZS 2,000'), findsWidgets);
     await tester.tap(find.text('Load more payments'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Order 106'), findsOneWidget);
-    await tester.tap(find.byTooltip('Filter by status'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('TZS 3,000'), findsOneWidget);
     await tester.tap(find.text('Failed').last);
     await tester.pumpAndSettle();
     expect(find.text('No guest sales are available.'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Open selected payment'),
-          )
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('TZS 3,000'), findsNothing);
+    expect(find.text('Load more payments'), findsNothing);
   });
 
   testWidgets('payment detail confirms only after a fresh repository read', (
@@ -181,12 +168,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Pending provider confirmation'), findsOneWidget);
-    expect(find.text('Payment confirmed'), findsNothing);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Confirmed'), findsNothing);
     expect(repository.reads, 1);
-    await tester.tap(find.widgetWithText(FilledButton, 'Check payment status'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
     await tester.pumpAndSettle();
-    expect(find.text('Payment confirmed'), findsOneWidget);
+    expect(find.text('Confirmed'), findsOneWidget);
     expect(repository.reads, 2);
   });
 }

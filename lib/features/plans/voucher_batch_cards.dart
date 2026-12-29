@@ -1,319 +1,206 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/app_strings.dart';
-import '../../app/washaspot_theme.dart';
 import '../../core/data/owner_repositories.dart';
-import '../../shared/widgets/primary_button.dart';
 import 'plan_display.dart';
+import 'plan_layout.dart';
+export 'plan_layout.dart';
 
-class NewVoucherBatchCard extends StatelessWidget {
-  const NewVoucherBatchCard({
-    super.key,
-    required this.plan,
-    required this.site,
-    required this.price,
-    required this.quantity,
-    required this.onPlan,
-    required this.onQuantity,
-    required this.onReview,
-  });
-
-  final String plan;
-  final String site;
-  final String price;
-  final int quantity;
-  final VoidCallback? onPlan;
-  final ValueChanged<int>? onQuantity;
-  final VoidCallback? onReview;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListTile(
-            enabled: onPlan != null,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
-            ),
-            horizontalTitleGap: 12,
-            leading: const _BatchIcon(icon: Icons.wifi_rounded),
-            title: Text(plan, style: theme.textTheme.titleMedium),
-            subtitle: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact =
-                    constraints.maxWidth < 184 ||
-                    MediaQuery.textScalerOf(context).scale(14) > 17;
-                return Text(
-                  compact ? '$site\n$price' : '$site · $price',
-                  style: compact
-                      ? theme.textTheme.bodySmall
-                      : theme.textTheme.bodyMedium,
-                );
-              },
-            ),
-            trailing: Icon(
-              Icons.expand_more_rounded,
-              color: context.ownerColors.accent,
-            ),
-            onTap: onPlan,
-          ),
-          const Divider(indent: 16, endIndent: 16),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  strings.text('batchQuantity'),
-                  style: theme.textTheme.labelLarge,
-                ),
-                const SizedBox(height: 9),
-                _sizes(strings),
-                const SizedBox(height: 16),
-                PrimaryButton(
-                  label: strings.text('reviewAndGenerate'),
-                  icon: Icons.confirmation_number_outlined,
-                  cornerRadius: 12,
-                  enabled: onReview != null,
-                  onPressed: onReview,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _sizes(AppStrings strings) => LayoutBuilder(
-    builder: (context, constraints) {
-      final narrow =
-          constraints.maxWidth < 235 ||
-          MediaQuery.textScalerOf(context).scale(14) > 18;
-      return Wrap(
-        spacing: 10,
-        runSpacing: 8,
-        children: [
-          for (final count in OwnerVoucherBatch.sizes)
-            SizedBox(
-              width: narrow
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - 10) / 2,
-              child: _QuantityOption(
-                selected: quantity == count,
-                label: '$count ${strings.text('vouchers')}',
-                onTap: onQuantity == null ? null : () => onQuantity!(count),
+class VoucherLayout extends PlanLayout {
+  VoucherLayout(super.context);
+  String label(String name, int count) =>
+      l('$name  ·  $count vouchers', '$name  ·  Vocha $count');
+  Widget quantities(int selected, ValueChanged<int>? change) => lane([
+    for (final (i, n) in OwnerVoucherBatch.sizes.indexed) ...[
+      if (i > 0) sp(7),
+      Expanded(
+        child: Semantics(
+          selected: n == selected,
+          child: tap(
+            box(
+              Center(
+                child: fit(txt('$n', 15, n == selected ? white : ink, bold)),
               ),
+              x: 6,
+              y: 12,
+              r: 13,
+              shadow: false,
+              fill: n == selected ? c.primary : null,
             ),
-        ],
-      );
-    },
-  );
-}
-
-class _BatchIcon extends StatelessWidget {
-  const _BatchIcon({required this.icon});
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 42,
-    height: 42,
-    decoration: BoxDecoration(
-      color: context.ownerColors.successSurface,
-      borderRadius: BorderRadius.circular(12),
+            change == null ? null : () => change(n),
+          ),
+        ),
+      ),
+    ],
+  ]);
+  Widget usage(OwnerVoucherBatch b, {double height = 7}) => ClipRRect(
+    borderRadius: BorderRadius.circular(8),
+    child: LinearProgressIndicator(
+      value: (b.redeemedCount! / b.voucherCount).clamp(0, 1),
+      color: accent,
+      backgroundColor: mint,
+      minHeight: height,
     ),
-    child: Icon(icon, color: context.ownerColors.accent, size: 23),
   );
-}
-
-class _QuantityOption extends StatelessWidget {
-  const _QuantityOption({
-    required this.selected,
-    required this.label,
-    required this.onTap,
-  });
-  final bool selected;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = context.ownerColors.accent;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Material(
-        color: selected
-            ? context.ownerColors.successSurface
-            : theme.colorScheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
-          side: BorderSide(
-            color: selected ? accent : theme.colorScheme.outline,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  selected
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 18,
-                  color: selected ? accent : theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: selected ? accent : theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
+  Widget recent(
+    OwnerVoucherBatch b,
+    String site,
+    String name,
+    VoidCallback? open,
+  ) {
+    final date = b.createdAt == null
+        ? voucherBatchReference(b.batchId)
+        : when(b.createdAt);
+    final used = b.redeemedCount, count = b.voucherCount;
+    return tap(
+      box(
+        col([
+          lane([
+            disc(Icons.confirmation_number_outlined, d: 42),
+            sp(12),
+            Expanded(
+              child: col([
+                fit(txt(name, 17, ink, bold)),
+                gap(4),
+                fit(txt('$site  ·  $date', 13, muted)),
+              ]),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class VoucherBatchCard extends StatelessWidget {
-  const VoucherBatchCard({
-    super.key,
-    required this.batch,
-    required this.plan,
-    required this.site,
-    required this.onTap,
-  });
-  final OwnerVoucherBatch batch;
-  final String plan;
-  final String site;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    final colors = context.ownerColors;
-    final redeemed = batch.redeemedCount;
-    final failed = batch.status == 'FAILED';
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const _BatchIcon(icon: Icons.confirmation_number_outlined),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(plan, style: theme.textTheme.titleMedium),
-                        Text(
-                          '$site · ${voucherBatchReference(batch.batchId)}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+            ico(Icons.chevron_right_rounded, 21, muted),
+          ]),
+          if (b.isReady) ...[
+            if (used != null) ...[gap(16), usage(b)],
+            gap(10),
+            lane([
+              Expanded(
+                child: txt(
+                  used == null ? '—' : l('$used used', 'Zimetumika $used'),
+                  14,
+                  ink,
+                  bold,
+                ),
               ),
-              const SizedBox(height: 16),
-              if (batch.isReady) ...[
-                if (redeemed != null &&
-                    redeemed >= 0 &&
-                    redeemed <= batch.voucherCount) ...[
-                  LinearProgressIndicator(
-                    value: redeemed / batch.voucherCount,
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(6),
-                    color: colors.accent,
-                    backgroundColor: colors.chartTrack,
-                    semanticsLabel: strings.text('batchRedeemed'),
-                  ),
-                  const SizedBox(height: 13),
-                ],
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final (label, count) in [
-                      ('batchIssued', batch.voucherCount),
-                      ('batchRedeemed', redeemed),
-                      ('batchUnused', batch.unusedCount),
-                    ])
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Text(
-                              count?.toString() ?? '—',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                color: label == 'batchRedeemed'
-                                    ? colors.accent
-                                    : null,
-                              ),
-                            ),
-                            Text(
-                              strings.text(label),
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ] else
-                Row(
-                  children: [
-                    Icon(
-                      failed ? Icons.error_outline : Icons.schedule,
-                      size: 18,
-                      color: failed ? colors.danger : colors.warning,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${strings.text(failed ? 'batchNotCreated' : 'generatingVouchers')} · ${batch.requestedQuantity} ${strings.text('vouchers')}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: failed ? colors.danger : colors.warning,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        ),
+              txt(l('$count issued', 'Jumla $count'), 14, muted),
+            ]),
+          ] else ...[
+            gap(10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: b.status == 'FAILED'
+                  ? badge(l('Failed', 'Imeshindikana'), type: 2)
+                  : badge(l('Pending', 'Inasubiri'), type: 1),
+            ),
+          ],
+        ]),
+        y: 15,
+        x: 15,
       ),
+      open,
     );
   }
+
+  Widget ticket(
+    String network,
+    String site,
+    String plan,
+    String price,
+    String duration,
+  ) => box(
+    col([
+      lane([
+        disc(Icons.wifi_rounded, d: 36, r: 12, fill: foam, tint: deep),
+        sp(11),
+        Expanded(child: fit(txt(network, 16, white, heavy))),
+        sp(8),
+        Flexible(child: fit(txt(site, 13, foam, bold))),
+      ]),
+      gap(18),
+      lane([
+        Expanded(child: fit(txt(plan, 18, white, bold))),
+        txt(price, 18, white, heavy),
+      ]),
+      gap(17),
+      lane([
+        for (int i = 0; i < 24; i++)
+          Expanded(
+            child: pad(Container(height: 1.5, color: foam.withAlpha(159)), 2),
+          ),
+      ]),
+      gap(19),
+      lane([
+        Expanded(
+          child: col([
+            txt(l('Sample code', 'Mfano wa msimbo'), 14, foam),
+            gap(4),
+            fit(
+              Text(
+                'DEMO1234',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: heavy,
+                  color: white,
+                  letterSpacing: 2,
+                ),
+              ),
+            ),
+            gap(5),
+            txt(duration, 15, foam, bold),
+          ]),
+        ),
+        sp(10),
+        box(
+          ico(Icons.qr_code_2_rounded, 70, deep),
+          x: 6,
+          y: 6,
+          r: 12,
+          fill: white,
+          shadow: false,
+        ),
+      ]),
+    ]),
+    fill: deep,
+    x: 20,
+    y: 21,
+  );
+  Widget pdf(int pages) => box(
+    lane([
+      SizedBox(
+        width: 114,
+        child: box(
+          col([
+            for (int i = 0; i < 3; i++) ...[
+              if (i > 0) gap(6),
+              lane([
+                for (int j = 0; j < 2; j++) ...[
+                  if (j > 0) sp(6),
+                  box(
+                    lane([ico(Icons.wifi, 12), sp(3), ico(Icons.qr_code, 16)]),
+                    x: 5,
+                    y: 6,
+                    r: 4,
+                    fill: mint,
+                    shadow: false,
+                  ),
+                ],
+              ]),
+            ],
+          ]),
+          x: 9,
+          y: 9,
+          r: 8,
+          fill: surface,
+          stroke: border,
+          shadow: false,
+        ),
+      ),
+      sp(17),
+      Expanded(
+        child: col([
+          txt('PDF  ·  A4', 20, ink, heavy),
+          gap(8),
+          txt(l('6 per page', '6 kwa ukurasa'), 14, muted),
+          gap(5),
+          txt(l('$pages pages', 'Kurasa $pages'), 14, muted),
+        ]),
+      ),
+    ]),
+  );
 }

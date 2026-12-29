@@ -373,6 +373,7 @@ class OwnerWifiPlan {
     this.bandwidthProfileId,
     this.siteName,
     this.bandwidthProfileName,
+    this.guestWifiName,
     this.voucherIssuanceEnabled = false,
     this.accessChannel = 'BOTH',
     this.detailTitle,
@@ -388,6 +389,7 @@ class OwnerWifiPlan {
   final String? bandwidthProfileId;
   final String? siteName;
   final String? bandwidthProfileName;
+  final String? guestWifiName;
   final bool voucherIssuanceEnabled;
   final String accessChannel;
   final String? detailTitle;
@@ -532,6 +534,11 @@ class OwnerVoucherBatch {
     this.redeemedCount,
     this.unusedCount,
     this.revokedCount,
+    this.createdAt,
+    this.planName,
+    this.priceAmount,
+    this.currency,
+    this.durationSeconds,
     this.errorCode,
   });
 
@@ -544,9 +551,15 @@ class OwnerVoucherBatch {
   final int? redeemedCount;
   final int? unusedCount;
   final int? revokedCount;
+  final DateTime? createdAt;
+  final String? planName, currency;
+  final int? priceAmount, durationSeconds;
   final String? errorCode;
 
-  bool get isReady => status == 'READY' && voucherCount > 0;
+  bool get isReady =>
+      status == 'READY' &&
+      voucherCount > 0 &&
+      voucherCount == requestedQuantity;
 }
 
 class OwnerVoucherExport {
@@ -618,6 +631,9 @@ class OwnerGuestSale {
     required this.paymentMethod,
     this.createdAt,
     this.refundStatus,
+    this.siteName,
+    this.localTime,
+    this.businessDate,
     this.siteId,
     this.provider,
     this.planId,
@@ -637,10 +653,14 @@ class OwnerGuestSale {
   final String? siteId;
   final DateTime? createdAt;
   final String? refundStatus;
+  final String? siteName;
+  final DateTime? localTime;
+  final String? businessDate;
 }
 
 class OwnerSalesSummary {
-  const OwnerSalesSummary({required this.confirmedAmount, this.settledAmount});
+  const OwnerSalesSummary({required this.confirmedAmount, this.settledAmount, this.latest = const []});
+  final List<OwnerGuestSale> latest;
 
   final int confirmedAmount;
   final int? settledAmount;
@@ -681,14 +701,42 @@ class OwnerReportExport {
 
 abstract interface class ReportRepository {
   Future<OwnerReportExport> createGuestSalesExport({
-    required String from,
-    required String to,
+    String? from,
+    String? to,
     required String format,
     String? siteId,
     required String idempotencyKey,
   });
   Future<OwnerReportExport> fetchReportExport(String exportId);
   Future<Uint8List> downloadReportExport(OwnerReportExport export);
+}
+
+class AgentOptions {
+  AgentOptions(this.sites, this.batches);
+
+  final Map<String, String> sites;
+  final Map<String, AgentBatch> batches;
+
+  bool uniqueLabel(AgentBatch batch) => _labelCounts[(batch.siteId, batch.name)] == 1;
+
+  late final Map<(String, String?), int> _labelCounts = _countLabels();
+
+  Map<(String, String?), int> _countLabels() {
+    final counts = <(String, String?), int>{};
+    for (final batch in batches.values) {
+      counts.update((batch.siteId, batch.name), (n) => n + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+}
+
+class AgentBatch {
+  const AgentBatch(this.siteId, this.name, this.seconds, this.status);
+
+  final String siteId;
+  final String? name;
+  final int? seconds;
+  final String status;
 }
 
 class OwnerAgent {
@@ -699,6 +747,7 @@ class OwnerAgent {
     required this.siteIds,
     this.email,
     this.invitationStatus,
+    this.canManage = true,
     this.voucherBatchIds = const [],
   });
   final String agentId;
@@ -706,11 +755,15 @@ class OwnerAgent {
   final String status;
   final String? email;
   final String? invitationStatus;
+  final bool canManage;
+  bool get invited => invitationStatus == 'PENDING_ACCEPTANCE' || invitationStatus == 'EXPIRED';
+  bool get active => !invited && status == 'ACTIVE';
   final List<String> siteIds;
   final List<String> voucherBatchIds;
 }
 
 abstract interface class AgentRepository {
+  Future<AgentOptions> fetchAgentOptions();
   Future<List<OwnerAgent>> fetchAgents();
   Future<OwnerAgent> fetchAgent(String agentId);
   Future<OwnerAgent> createAgent({
@@ -738,9 +791,10 @@ abstract interface class OwnerSettingsRepository {
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
-    required String status,
+    String? status,
   });
   Future<Map<String, Object?>> inviteMember({
+    required String idempotencyKey,
     required String email,
     required List<String> roles,
   });
@@ -762,6 +816,7 @@ abstract interface class OwnerSettingsRepository {
   Future<List<Map<String, Object?>>> fetchTemplateVersions(String templateId);
   Future<List<Map<String, Object?>>> fetchIntegrations();
   Future<Map<String, Object?>> fetchIntegrationStatus();
+  Future<Uint8List> fetchBrandingLogo(String siteId, String assetId);
   Future<Map<String, Object?>> fetchBranding(String siteId);
   Future<Map<String, Object?>> uploadBrandingAsset({
     required String siteId,
@@ -1145,10 +1200,11 @@ class FixtureOwnerRepository
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
-    required String status,
-  }) async => {'member_id': memberId, 'roles': roles, 'status': status};
+    String? status,
+  }) async => {'member_id': memberId, 'roles': roles, 'status': status ?? 'ACTIVE'};
   @override
   Future<Map<String, Object?>> inviteMember({
+    required String idempotencyKey,
     required String email,
     required List<String> roles,
   }) async => {
@@ -1199,7 +1255,8 @@ class FixtureOwnerRepository
     required Map<String, String> variables,
   }) async => {
     'template_id': templateId,
-    'rendered_body': variables.toString(),
+    'version_id': 'fixture-template-version-003',
+    'rendered_body': "Thanks for choosing ${variables['business_name']}. Your pass lasts ${variables['pass_duration']}.",
     'sent': false,
   };
   @override
@@ -1209,8 +1266,8 @@ class FixtureOwnerRepository
     required String idempotencyKey,
   }) async => {
     'template_id': templateId,
-    'version_id': draftVersionId,
-    'status': 'PUBLISHED',
+    'draft_version_id': null,
+    'published_version_number': 3,
   };
   @override
   Future<List<Map<String, Object?>>> fetchTemplateVersions(
@@ -1236,6 +1293,9 @@ class FixtureOwnerRepository
   @override
   Future<Map<String, Object?>> fetchIntegrationStatus() async => const {};
   @override
+  Future<Uint8List> fetchBrandingLogo(String siteId, String assetId) async =>
+      Uint8List(0);
+  @override
   Future<Map<String, Object?>> fetchBranding(String siteId) async => {
     'site_id': siteId,
     'welcome_text_en': 'Mikocheni Wi-Fi',
@@ -1254,7 +1314,7 @@ class FixtureOwnerRepository
     'asset_id': 'fixture-branding-asset-001',
     'content_type': filename.endsWith('.webp') ? 'image/webp' : 'image/png',
     'size_bytes': bytes.length,
-    'status': 'STORED',
+    'status': 'UPLOADED',
   };
   @override
   Future<Map<String, Object?>> updateBranding({
@@ -1271,7 +1331,12 @@ class FixtureOwnerRepository
     required String siteId,
     required int draftVersion,
     required String idempotencyKey,
-  }) async => {'site_id': siteId, 'published_version': draftVersion};
+  }) async => {
+    'site_id': siteId,
+    'publication_status': 'PUBLISHED',
+    'published_version': draftVersion,
+    'draft_version': null,
+  };
   @override
   Future<Map<String, Object?>> previewGuestPortal({
     required String siteId,
@@ -1279,9 +1344,17 @@ class FixtureOwnerRepository
     required String version,
   }) async => {
     'site_id': siteId,
-    'branding': {'welcome_text_en': 'Mikocheni Wi-Fi'},
-    'plans': const [],
+    'preview_only': true,
+    'branding': {...await fetchBranding(siteId), 'draft_version': 3},
+    'packages': const [],
   };
+
+  @override
+  Future<AgentOptions> fetchAgentOptions() async => AgentOptions(
+    {for (final site in await fetchSites()) site.siteId: site.name},
+    {for (final b in await fetchVoucherBatches())
+      b.batchId: AgentBatch(b.siteId, b.planName, b.durationSeconds, b.status)},
+  );
 
   @override
   Future<List<OwnerAgent>> fetchAgents() async => _fixtureAgents;
@@ -1299,7 +1372,7 @@ class FixtureOwnerRepository
   }) async => OwnerAgent(
     agentId: 'fixture-agent-created',
     name: name,
-    status: 'ACTIVE',
+    status: 'INACTIVE',
     email: email,
     invitationStatus: 'PENDING_ACCEPTANCE',
     siteIds: siteIds,
@@ -1359,17 +1432,17 @@ class FixtureOwnerRepository
 
   @override
   Future<OwnerSalesSummary> fetchTodaySalesSummary() async =>
-      const OwnerSalesSummary(confirmedAmount: 68000, settledAmount: 61000);
+      const OwnerSalesSummary(confirmedAmount: 68000, settledAmount: 61000,latest:_fixtureSales);
 
   @override
   Future<OwnerReportExport> createGuestSalesExport({
-    required String from,
-    required String to,
+    String? from,
+    String? to,
     required String format,
     String? siteId,
     required String idempotencyKey,
   }) async => OwnerReportExport(
-    exportId: 'fixture-report-001',
+    exportId: 'fixture-report-$format',
     status: 'PENDING',
     format: format,
   );
@@ -1379,7 +1452,7 @@ class FixtureOwnerRepository
       OwnerReportExport(
         exportId: exportId,
         status: 'READY',
-        format: 'CSV',
+        format: exportId.endsWith('PDF')?'PDF':'CSV',
         downloadPath: '/api/v1/owner/reports/exports/$exportId/download',
       );
 
@@ -1941,6 +2014,7 @@ class FixtureOwnerRepository
       businessName: 'Demo Networks',
       email: 'owner@example.test',
       initials: 'DN',
+      roles: ['ACCOUNT_OWNER'],
     );
   }
 
@@ -2188,7 +2262,13 @@ class ApiOwnerRepository
     try {
       final saved = await _api.pendingBatch(key);
       if (saved != null && saved.startsWith('batch:')) {
-        return await fetchVoucherBatch(saved.substring(6));
+        final batch = await fetchVoucherBatch(saved.substring(6));
+        if (batch.siteId != plan.siteId ||
+            batch.planId != plan.planId ||
+            batch.requestedQuantity != quantity) {
+          throw const OwnerRepositoryException('invalidApiResponse');
+        }
+        return batch;
       }
       final random = math.Random.secure();
       final requestId =
@@ -2381,12 +2461,12 @@ class ApiOwnerRepository
   Future<Map<String, Object?>> updateMember({
     required String memberId,
     required List<String> roles,
-    required String status,
+    String? status,
   }) async {
     try {
       return await _api.patch(
         '$_prefix/members/$memberId',
-        body: {'roles': roles, 'status': status},
+        body: {'roles': roles, 'status': ?status},
       );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
@@ -2395,12 +2475,14 @@ class ApiOwnerRepository
 
   @override
   Future<Map<String, Object?>> inviteMember({
+    required String idempotencyKey,
     required String email,
     required List<String> roles,
   }) async {
     try {
       return await _api.post(
         '$_prefix/members',
+        headers: {'Idempotency-Key': idempotencyKey},
         body: {'email': email, 'roles': roles},
       );
     } on OwnerApiException catch (error) {
@@ -2499,6 +2581,18 @@ class ApiOwnerRepository
   Future<Map<String, Object?>> fetchIntegrationStatus() async {
     try {
       return await _api.get('$_prefix/integration-status');
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
+  Future<Uint8List> fetchBrandingLogo(String siteId, String assetId) async {
+    try {
+      return await _api.getExportBytes(
+        '$_prefix/sites/$siteId/branding/assets/$assetId/download',
+        accept: 'image/png,image/jpeg,image/webp',
+      );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2617,34 +2711,23 @@ class ApiOwnerRepository
 
   @override
   Future<OwnerSalesSummary> fetchTodaySalesSummary() async {
-    final now = DateTime.now();
-    final start = DateTime(now.year, now.month, now.day);
-    final end = DateTime(
-      now.year,
-      now.month,
-      now.day + 1,
-    ).subtract(const Duration(microseconds: 1));
     try {
-      final report = await _api.get(
-        '$_prefix/reports/sales',
-        query: {
-          'from': start.toUtc().toIso8601String(),
-          'to': end.toUtc().toIso8601String(),
-        },
-      );
-      final totals = report['totals'] as Map<String, Object?>? ?? const {};
-      return OwnerSalesSummary(
-        confirmedAmount: (totals['confirmed_amount'] as num?)?.toInt() ?? 0,
-      );
-    } on OwnerApiException catch (error) {
-      throw _mapError(error);
-    }
+      final result=await _api.get('$_prefix/sales',query:const {'period':'today','per_page':'3'});
+      final totals=result['totals'];
+      final rows=result['data'];
+      if(totals is! Map<String,Object?> || totals['confirmed_amount'] is! int || rows is! List){
+        throw const OwnerRepositoryException('salesLoadFailed');
+      }
+      return OwnerSalesSummary(confirmedAmount:totals['confirmed_amount'] as int,
+        settledAmount: totals['settled_amount'] as int?,
+        latest:rows.cast<Map<String,Object?>>().map(_saleFromJson).toList());
+    } on OwnerApiException catch(error){throw _mapError(error);}
   }
 
   @override
   Future<OwnerReportExport> createGuestSalesExport({
-    required String from,
-    required String to,
+    String? from,
+    String? to,
     required String format,
     String? siteId,
     required String idempotencyKey,
@@ -2657,8 +2740,7 @@ class ApiOwnerRepository
           body: {
             'report_type': 'GUEST_SALES',
             'site_id': siteId,
-            'from': from,
-            'to': to,
+            if(from==null && to==null)'period':'this_month' else ...{'from': from, 'to': to},
             'format': format,
           },
         ),
@@ -2705,23 +2787,76 @@ class ApiOwnerRepository
       );
 
   @override
-  Future<List<OwnerAgent>> fetchAgents() async {
+  Future<AgentOptions> fetchAgentOptions() async {
+    final sites = <String, String>{};
+    final batches = <String, AgentBatch>{};
+    await for (final page in _agentPages('/assignment-options')) {
+      for (final site in _agentRows(page['sites'])) {
+        sites[_agentString(site['id'])] = _agentString(site['name']);
+      }
+      for (final batch in _agentRows(page['batches'])) {
+        batches[_agentString(batch['batch_id'])] = AgentBatch(
+          _agentString(batch['site_id']),
+          batch['name']?.toString(),
+          _optionalCount(batch['duration_seconds']),
+          _agentString(batch['status']),
+        );
+      }
+    }
+    return AgentOptions(sites, batches);
+  }
+
+  Stream<Map<String, Object?>> _agentPages(String suffix) async* {
     try {
-      final result = await _api.get(
-        '$_prefix/agents',
-        query: const {'page': '1', 'per_page': '100'},
-      );
-      final data = result['data'] as List<Object?>? ?? const [];
-      return data.whereType<Map<String, Object?>>().map(_agent).toList();
+      for (var page = 1; ; page++) {
+        final result = await _api.get(
+          '$_prefix/agents$suffix',
+          query: {'page': '$page', 'per_page': '100'},
+        );
+        final meta = result['meta'];
+        if (meta is! Map || _optionalCount(meta['current_page']) != page ||
+            (_optionalCount(meta['last_page']) ?? 0) < page) {
+          throw const OwnerRepositoryException('invalidApiResponse');
+        }
+        yield result;
+        if (page == _optionalCount(meta['last_page'])) break;
+      }
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
   }
 
+  Iterable<Map<String, Object?>> _agentRows(Object? rows) sync* {
+    if (rows is! List) throw const OwnerRepositoryException('invalidApiResponse');
+    for (final row in rows) {
+      if (row is! Map<String, Object?>) throw const OwnerRepositoryException('invalidApiResponse');
+      yield row;
+    }
+  }
+
+  String _agentString(Object? value) {
+    if (value is! String || value.trim().isEmpty) {
+      throw const OwnerRepositoryException('invalidApiResponse');
+    }
+    return value;
+  }
+
+  @override
+  Future<List<OwnerAgent>> fetchAgents() async {
+    final agents = <String, OwnerAgent>{};
+    await for (final page in _agentPages('')) {
+      for (final row in _agentRows(page['data'])) {
+        final agent = _agent(row);
+        agents[agent.agentId] = agent;
+      }
+    }
+    return agents.values.toList();
+  }
+
   @override
   Future<OwnerAgent> fetchAgent(String agentId) async {
     try {
-      return _agent(await _api.get('$_prefix/agents/$agentId'));
+      return _agent(await _api.get('$_prefix/agents/$agentId'), expected: agentId);
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -2778,25 +2913,40 @@ class ApiOwnerRepository
             'status': ?status,
           },
         ),
+        expected: agentId,
       );
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
   }
 
-  OwnerAgent _agent(Map<String, Object?> value) => OwnerAgent(
-    agentId: value['agent_id']?.toString() ?? '',
-    name: value['name']?.toString() ?? '',
-    status: value['status']?.toString() ?? 'INACTIVE',
-    email: value['email']?.toString(),
-    invitationStatus: value['invitation_status']?.toString(),
-    siteIds: (value['site_ids'] as List<Object?>? ?? const [])
-        .map((id) => id.toString())
-        .toList(),
-    voucherBatchIds: (value['voucher_batch_ids'] as List<Object?>? ?? const [])
-        .map((id) => id.toString())
-        .toList(),
-  );
+  OwnerAgent _agent(Map<String, Object?> value, {String? expected}) {
+    final id = _agentString(value['agent_id']);
+    final status = _agentString(value['status']);
+    final sites = value['site_ids'];
+    final batches = value['voucher_batch_ids'];
+    if ((expected != null && id != expected) ||
+        !const {'ACTIVE', 'INACTIVE'}.contains(status) ||
+        sites is! List || batches is! List) {
+      throw const OwnerRepositoryException('invalidApiResponse');
+    }
+    return OwnerAgent(
+      agentId: id,
+      name: _agentString(value['name']),
+      status: status,
+      canManage: value['can_manage'] == true,
+      email: value['email']?.toString(),
+      invitationStatus: value['invitation_status']?.toString(),
+      siteIds: sites.map(_agentString).toList(),
+      voucherBatchIds: batches.map(_agentString).toList(),
+    );
+  }
+
+  // Keep the owner's wall clock when the phone is in another time zone.
+  DateTime? _businessTime(Object? value){
+    if(value is! String || value.length<19 || DateTime.tryParse(value)==null)return null;
+    return DateTime.tryParse('${value.substring(0,19)}Z');
+  }
 
   OwnerGuestSale _saleFromJson(Map<String, Object?> sale) => OwnerGuestSale(
     saleId: sale['sale_id']?.toString() ?? '',
@@ -2809,7 +2959,10 @@ class ApiOwnerRepository
     planId: sale['plan_id']?.toString(),
     packageName: sale['package_name']?.toString(),
     durationSeconds: (sale['duration_seconds'] as num?)?.toInt(),
-    createdAt: DateTime.tryParse(sale['confirmed_at']?.toString() ?? ''),
+    createdAt: DateTime.tryParse((sale['confirmed_at']??sale['created_at'])?.toString() ?? ''),
+    siteName:sale['site_name'] as String?,
+    localTime:_businessTime(sale['local_time']),
+    businessDate:sale['business_date'] as String?,
     refundStatus: sale['refund_status']?.toString(),
   );
 
@@ -3316,7 +3469,11 @@ class ApiOwnerRepository
   @override
   Future<OwnerWifiPlan> fetchPlan(String planId) async {
     try {
-      return _wifiPlan(await _api.get('$_prefix/plans/$planId'));
+      final plan = _wifiPlan(await _api.get('$_prefix/plans/$planId'));
+      if (plan.planId != planId || plan.siteId.isEmpty) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      return plan;
     } on OwnerApiException catch (error) {
       throw _mapError(error);
     }
@@ -3397,8 +3554,7 @@ class ApiOwnerRepository
         batch.planId,
         batch.requestedQuantity,
       );
-      if ((batch.isReady && batch.voucherCount == batch.requestedQuantity ||
-              batch.status == 'FAILED') &&
+      if ((batch.isReady || batch.status == 'FAILED') &&
           await _api.pendingBatch(key) == 'batch:$batchId') {
         await _api.forgetBatch(key);
       }
@@ -3423,7 +3579,10 @@ class ApiOwnerRepository
       final result = await _api.get(
         '$_prefix/voucher-batches/$batchId/preview',
       );
-      final vouchers = result['vouchers'] as List<Object?>? ?? const [];
+      if (result['batch_id'] != batchId || result['vouchers'] is! List) {
+        throw const OwnerRepositoryException('invalidApiResponse');
+      }
+      final vouchers = result['vouchers'] as List<Object?>;
       return vouchers
           .whereType<Map<String, Object?>>()
           .map((voucher) {
@@ -4158,7 +4317,7 @@ class ApiOwnerRepository
       'OWNER_SELECTION_REQUIRED' => 'ownerSelectionRequired',
       'MFA_CODE_INVALID' => 'invalidCode',
       'MFA_CHALLENGE_INVALID' => 'expiredCode',
-      'OWNER_PERMISSION_DENIED' => 'permissionDenied',
+      'OWNER_PERMISSION_DENIED' || 'PERMISSION_DENIED' => 'permissionDenied',
       'OWNER_SUBSCRIPTION_EXPIRED' => 'subscriptionExpired',
       'RATE_LIMITED' => 'rateLimited',
       'DUPLICATE_EMAIL' => 'registrationEmailExists',
@@ -4183,6 +4342,8 @@ class ApiOwnerRepository
       'NETWORK_TELEMETRY_UNAVAILABLE' => 'telemetryUnavailable',
       'VOUCHER_REVOCATION_TRANSPORT_DISABLED' => 'voucherRevocationUnavailable',
       'EXPORT_EXPIRED' => 'reportExpiredHint',
+      'EXPORT_FAILED' => 'reportFailed',
+      'EXPORT_NOT_READY' => 'reportExportNotReady',
       'VALIDATION_FAILED' => 'validationFailed',
       'RECOVERY_TOKEN_INVALID' ||
       'RECOVERY_TOKEN_EXPIRED' => 'invalidRecoveryLink',
@@ -4311,9 +4472,11 @@ class ApiOwnerRepository
     durationSeconds: _integer(value['duration_seconds']),
     enabled: value['enabled'] == true,
     voucherIssuanceEnabled: value['voucher_issuance_enabled'] == true,
+    accessChannel: value['access_channel']?.toString() ?? 'BOTH',
     bandwidthProfileId: value['bandwidth_profile_id']?.toString(),
     siteName: value['site_name']?.toString(),
     bandwidthProfileName: value['bandwidth_profile_name']?.toString(),
+    guestWifiName: value['guest_wifi_name']?.toString(),
   );
 
   static OwnerVoucherBatch _voucherBatch(Map<String, Object?> value) =>
@@ -4324,6 +4487,15 @@ class ApiOwnerRepository
         status: value['status']?.toString() ?? 'FAILED',
         voucherCount: _integer(value['voucher_count']),
         requestedQuantity: _integer(value['requested_quantity']),
+        createdAt: DateTime.tryParse(value['created_at']?.toString() ?? ''),
+        planName: value['plan_name']?.toString(),
+        priceAmount: value['price_amount'] is int
+            ? value['price_amount'] as int
+            : null,
+        currency: value['currency']?.toString(),
+        durationSeconds: value['duration_seconds'] is int
+            ? value['duration_seconds'] as int
+            : null,
         redeemedCount: value['redeemed_count'] is num
             ? _integer(value['redeemed_count'])
             : null,

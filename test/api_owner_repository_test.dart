@@ -1540,13 +1540,15 @@ void main() {
         key: 'washaspot_owner_access_token',
         value: 'owner-token-test-only',
       );
+      var partial = true;
+      var wrongBatch = false;
       final requests = <http.Request>[];
       final client = MockClient((request) async {
         requests.add(request);
         if (request.url.path.endsWith('/preview')) {
           return http.Response(
             jsonEncode({
-              'batch_id': 'batch-ready',
+              'batch_id': wrongBatch ? 'different' : 'batch-ready',
               'vouchers': [
                 {
                   'voucher_id': 'voucher-001',
@@ -1565,10 +1567,10 @@ void main() {
             'site_id': 'site-001',
             'plan_id': 'plan-001',
             'status': ready ? 'READY' : 'FAILED',
-            'voucher_count': ready ? 1 : 0,
+            'voucher_count': ready ? (partial ? 1 : 20) : 0,
             'requested_quantity': 20,
             'created_at': '2026-12-21T12:00:00Z',
-            'redeemed_count': ready ? 0 : null,
+            'redeemed_count': ready ? (partial ? 0 : 19) : null,
             'unused_count': ready ? 1 : null,
             'revoked_count': ready ? 0 : null,
             'error_code': ready ? null : 'VOUCHER_PROVISIONER_UNAVAILABLE',
@@ -1584,10 +1586,21 @@ void main() {
         repository.fetchIssuedVoucherCodes('batch-failed'),
         throwsA(isA<OwnerRepositoryException>()),
       );
+      await expectLater(
+        repository.fetchIssuedVoucherCodes('batch-ready'),
+        throwsA(isA<OwnerRepositoryException>()),
+      );
       expect(
         requests.where((request) => request.url.path.endsWith('/preview')),
         isEmpty,
       );
+      partial = false;
+      wrongBatch = true;
+      await expectLater(
+        repository.fetchIssuedVoucherCodes('batch-ready'),
+        throwsA(isA<OwnerRepositoryException>()),
+      );
+      wrongBatch = false;
       final codes = await repository.fetchIssuedVoucherCodes('batch-ready');
       expect(codes.single['code'], 'ISSUED-ONLY-AFTER-READY');
       expect(
@@ -1779,7 +1792,7 @@ void main() {
   });
 
   test(
-    'today sales total comes from the report and does not invent settlement',
+    'today sales total comes from the scoped sales page and does not invent settlement',
     () async {
       await const FlutterSecureStorage().write(
         key: 'washaspot_owner_access_token',
@@ -1794,6 +1807,7 @@ void main() {
             return http.Response(
               jsonEncode({
                 'totals': {'confirmed_amount': 68000, 'pending_amount': 2000},
+                'data':[{'sale_id':'p1','site_name':'Sinza','status':'PENDING','amount':2000,'currency':'TZS','created_at':'2026-12-31T22:00:00Z','local_time':'2027-01-01T01:00:00+03:00','business_date':'2027-01-01'}],
               }),
               200,
             );
@@ -1801,10 +1815,11 @@ void main() {
         ),
       );
       final summary = await repository.fetchTodaySalesSummary();
-      expect(request.url.path, '/api/v1/owner/reports/sales');
-      expect(request.url.queryParameters.keys, containsAll(['from', 'to']));
-      expect(request.url.queryParameters['from'], endsWith('Z'));
-      expect(request.url.queryParameters['to'], endsWith('Z'));
+      expect(request.url.path, '/api/v1/owner/sales');
+      expect(request.url.queryParameters,{'period':'today','per_page':'3'});
+      expect(summary.latest.single.siteName,'Sinza');
+      expect(summary.latest.single.localTime!.hour,1);
+      expect(summary.latest.single.createdAt!.hour,22);
       expect(summary.confirmedAmount, 68000);
       expect(summary.settledAmount, isNull);
     },
@@ -1929,6 +1944,40 @@ void main() {
     },
   );
 
+  test('agents and assignment options load all pages and reject mismatched detail', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    final client = MockClient((request) async {
+      final n = int.parse(request.url.queryParameters['page'] ?? '1');
+      final row = {
+        'agent_id': 'a$n', 'name': 'Agent $n', 'status': 'INACTIVE',
+        'site_ids': ['s$n'], 'voucher_batch_ids': ['b$n'],
+        'invitation_status': 'EXPIRED', 'can_manage': false,
+      };
+      final meta = {'current_page': n, 'last_page': 2};
+      if (request.url.path.endsWith('assignment-options')) {
+        return http.Response(jsonEncode({
+          'meta': meta, 'sites': [{'id': 's$n','name': 'Site $n'}],
+          'batches': [{'batch_id': 'b$n', 'site_id': 's$n', 'name': 'Day',
+          'duration_seconds': 86400, 'status': 'READY'}],
+        }), 200);
+      }
+      return http.Response(jsonEncode(request.url.path.endsWith('/agents')
+          ? {'meta': meta, 'data': [row]} : row), 200);
+    });
+    final repo = ApiOwnerRepository(OwnerApiClient(baseUrl: 'https://api.test',client: client));
+    final agents = await repo.fetchAgents();
+    expect(agents.map((a) => a.agentId), ['a1','a2']);
+    expect(agents.last.invited, isTrue);
+    expect(agents.last.canManage, isFalse);
+    final options = await repo.fetchAgentOptions();
+    expect(options.sites['s2'], 'Site 2');
+    expect(options.batches['b2']!.seconds, 86400);
+    await expectLater(repo.fetchAgent('other'), throwsA(isA<OwnerRepositoryException>()));
+  });
+
   test('agent list, invitation, site and voucher assignment and suspension use owner API', () async {
     await const FlutterSecureStorage().write(
       key: 'washaspot_owner_access_token',
@@ -2014,6 +2063,7 @@ void main() {
         requests.add(request);
         final path = request.url.path;
         if (request.method == 'POST' && path == '/api/v1/owner/members') {
+          expect(request.headers['idempotency-key'], 'team-invitation-001');
           return http.Response(
             jsonEncode({
               'member_id': 'member-invited',
@@ -2021,7 +2071,7 @@ void main() {
               'roles': ['SALES_AGENT'],
               'status': 'INVITED',
             }),
-            201,
+            202,
           );
         }
         if (path.endsWith('/roles') ||
@@ -2169,6 +2219,7 @@ void main() {
       );
       expect(
         (await repository.inviteMember(
+          idempotencyKey: 'team-invitation-001',
           email: 'new@example.test',
           roles: const ['SALES_AGENT'],
         ))['status'],

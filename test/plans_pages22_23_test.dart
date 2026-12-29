@@ -151,18 +151,20 @@ void main() {
         await tester.tap(find.text('12-hour pass'));
         await tester.pumpAndSettle();
         expect(find.byType(WiFiPlanDetailPage), findsOneWidget);
-        expect(find.textContaining('Mikocheni'), findsOneWidget);
+        expect(find.textContaining('Mikocheni'), findsNWidgets(2));
         expect(
-          find.textContaining(
-            language == 'en' ? 'Standard bandwidth' : 'Kasi ya kawaida',
-          ),
+          find.textContaining(language == 'en' ? 'Standard' : 'Kawaida'),
           findsOneWidget,
         );
         expect(find.textContaining('12'), findsAtLeastNWidgets(1));
-        await tester.tap(find.byType(FilledButton));
+        await tester.tap(
+          find.text(
+            language == 'en' ? 'Back to plans' : 'Rudi kwenye vifurushi',
+          ),
+        );
         await tester.pumpAndSettle();
         expect(find.byType(WiFiPlansPage), findsOneWidget);
-        expect(api.listReads, 1);
+        expect(api.listReads, 2);
         expect(api.detailReads, 1);
         expect(api.writes, 0);
         expect(tester.takeException(), isNull);
@@ -184,7 +186,7 @@ void main() {
     api.empty = true;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('No Wi-Fi plans are available yet.'), findsOneWidget);
+    expect(find.text('Your first plan'), findsOneWidget);
     expect(api.writes, 0);
   });
 
@@ -203,11 +205,8 @@ void main() {
       api.legacyPayload = true;
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Location not reported'), findsOneWidget);
-      expect(
-        find.textContaining('Bandwidth profile not assigned'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Location not reported'), findsNWidgets(2));
+      expect(find.textContaining('Default'), findsOneWidget);
       expect(find.text('site-001'), findsNothing);
       expect(api.writes, 0);
     },

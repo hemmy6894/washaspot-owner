@@ -101,13 +101,38 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 
 void main() {
   testWidgets(
+    'pending approval separates owner preference from guest availability',
+    (t) async {
+      final repo = _Merchant('PENDING_APPROVAL');
+      await _mount(t, repo);
+      expect(
+        find.textContaining('Waiting for WashaSpot approval'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Guests can’t pay online yet.'),
+        findsOneWidget,
+      );
+      expect(find.text('Allow online payments'), findsOneWidget);
+      expect(find.text('Payment confirmed'), findsNothing);
+      expect(repo.actions, isEmpty);
+    },
+  );
+  testWidgets('a saved preference does not claim checkout is live', (t) async {
+    final repo = _Merchant('UNAVAILABLE');
+    await _mount(t, repo);
+    expect(find.textContaining('Guests can’t pay online yet.'), findsOneWidget);
+    expect(find.text('Allow online payments'), findsOneWidget);
+    expect(repo.actions, isEmpty);
+  });
+  testWidgets(
     'business opens customer payments and only one connection is submitted while waiting',
     (t) async {
       final repo = _Merchant('DISCONNECTED')..pending = Completer<void>();
       await _mount(t, repo, business: true);
       await _tap(t, find.text('Customer payments'));
       await _tap(t, find.text('Connect PalmPesa'));
-      await _tap(t, find.text('Check and save'));
+      await _tap(t, find.text('Save changes'));
       expect(repo.actions, isEmpty);
       expect(find.text('Check the details and try again.'), findsOneWidget);
       for (final field in t.widgetList<TextField>(find.byType(TextField))) {
@@ -116,8 +141,8 @@ void main() {
       }
       await t.enterText(find.byType(TextField).first, 'example');
       await t.enterText(find.byType(TextField).last, 'sample');
-      await t.tap(find.text('Check and save'));
-      await t.tap(find.text('Check and save'));
+      await t.tap(find.text('Save changes'));
+      await t.tap(find.text('Save changes'));
       await t.pump();
       expect(repo.actions, [GatewayAction.connect]);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -133,24 +158,24 @@ void main() {
     (t) async {
       final repo = _Merchant('READY')..confirmed = true;
       await _mount(t, repo);
-      expect(find.text('Payment confirmed'), findsOneWidget);
+      expect(find.byTooltip('Payment confirmed'), findsOneWidget);
       await _tap(t, find.text('Vouchers'));
       expect(repo.voucher, true);
       for (final action in [
         'Pause payments',
         'Enable payments',
-        'Check and save',
+        'Save changes',
         'Disconnect PalmPesa',
       ]) {
         await _tap(
           t,
           find.text(switch (action) {
-            'Check and save' => 'Replace credentials',
+            'Save changes' => 'Replace credentials',
             'Disconnect PalmPesa' => 'Disconnect',
             _ => 'Online payments',
           }),
         );
-        if (action == 'Check and save') {
+        if (action == 'Save changes') {
           await t.enterText(find.byType(TextField).first, 'example');
         }
         await t.enterText(find.byType(TextField).last, 'sample');
@@ -176,7 +201,7 @@ void main() {
       await _tap(t, find.text('Connect PalmPesa'));
       await t.enterText(find.byType(TextField).first, 'example');
       await t.enterText(find.byType(TextField).last, 'sample');
-      await _tap(t, find.text('Check and save'));
+      await _tap(t, find.text('Save changes'));
       expect(find.text('Check your WashaSpot password.'), findsOneWidget);
       expect(
         t.widget<TextField>(find.byType(TextField).last).controller!.text,

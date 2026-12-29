@@ -188,22 +188,16 @@ void main() {
       final api = _PlanApi()..echoWrites = true;
       await _open(tester, api);
       await _choose(tester, unit, count);
-      await _tap(tester, 'Preview and publish');
-      expect(
-        find.text('$description from first successful sign-in'),
-        findsOneWidget,
-      );
+      await _tap(tester, 'Review plan');
+      expect(find.text(description), findsOneWidget);
       expect(find.text(name), findsOneWidget);
       await _tap(tester, 'Publish plan');
       expect(api.saved['duration_seconds'], seconds);
       expect(api.saved['site_id'], 'site-001');
       expect(api.saved['name'], name);
-      await _tap(tester, 'View Wi-Fi plan');
-      expect(
-        find.text('$description from first successful sign-in'),
-        findsOneWidget,
-      );
-      await _tap(tester, 'Edit bundle');
+      await _tap(tester, 'View plan');
+      expect(find.text(description), findsOneWidget);
+      await _tap(tester, 'Edit plan');
       expect(
         tester
             .widget<DropdownButtonFormField<PlanUnit>>(
@@ -214,7 +208,7 @@ void main() {
         unit.toLowerCase().replaceFirst(RegExp(r's$'), ''),
       );
       await _choose(tester, unit, '${int.parse(count) * 2}');
-      await _tap(tester, 'Save bundle');
+      await _tap(tester, 'Save changes');
       expect(api.changes.single['duration_seconds'], seconds * 2);
       expect(
         api.changes.single['name'],
@@ -241,10 +235,10 @@ void main() {
       expect(api.posts, 0);
       await tester.enterText(find.byKey(const ValueKey('bundle-count')), '1');
       await tester.pumpAndSettle();
-      await _tap(tester, 'Hakiki na uchapishe');
+      await _tap(tester, 'Kagua kifurushi');
       expect(find.text('Sinza Max'), findsOneWidget);
-      expect(find.textContaining('Mwezi 1 tangu'), findsOneWidget);
-      await _tap(tester, 'Chapisha mpango');
+      expect(find.textContaining('Mwezi 1'), findsOneWidget);
+      await _tap(tester, 'Chapisha kifurushi');
       expect(api.saved['duration_seconds'], 2592000);
       expect(api.saved['name'], 'Sinza Max');
       expect(tester.takeException(), isNull);
@@ -272,24 +266,32 @@ void main() {
       await _open(tester, api);
       await tester.enterText(find.byType(TextField).first, 'Sinza Plus');
       await _choose(tester, 'Days', '2');
-      await _tap(tester, 'Preview and publish');
+      await _tap(tester, 'Review plan');
       await _tap(tester, 'Publish plan');
       await _tap(tester, 'Back to edit');
       await _choose(tester, 'Months', '2');
-      await _tap(tester, 'Preview and publish');
+      await _tap(tester, 'Review plan');
       await _tap(tester, 'Publish plan');
       expect(api.keys.first, isNot(api.keys.last));
       expect(api.saved['duration_seconds'], 5184000);
-      await _tap(tester, 'View Wi-Fi plan');
-      await _tap(tester, 'Edit bundle');
+      await _tap(tester, 'View plan');
+      await _tap(tester, 'Edit plan');
       await _choose(tester, 'Minutes', '45');
-      await _tap(tester, 'Save bundle');
+      await _tap(tester, 'Save changes');
       expect(api.changes.single['duration_seconds'], 2700);
       expect(api.changes.single['name'], 'Sinza Plus');
     },
   );
 
   test('reopen an existing pass without converting hours to days', () {
+    expect(
+      PlanDuration.fromSeconds(86400, name: 'Day pass').unit,
+      PlanUnit.hour,
+    );
+    expect(
+      PlanDuration.fromSeconds(86400, name: '1-day Wi-Fi').unit,
+      PlanUnit.day,
+    );
     expect(
       PlanDuration.fromSeconds(86400, name: '24-hour pass').unit,
       PlanUnit.hour,
@@ -309,9 +311,9 @@ void main() {
   ) async {
     final api = _PlanApi()..failFirst = true;
     await _open(tester, api);
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
-    expect(find.text('Review Wi-Fi plan'), findsOneWidget);
+    expect(find.text('Review plan'), findsOneWidget);
     expect(api.posts, 0);
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();
@@ -319,7 +321,7 @@ void main() {
     expect(api.posts, 1);
     await tester.tap(find.text('Back to edit'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();
@@ -327,7 +329,7 @@ void main() {
     expect(api.keys.first, isNotEmpty);
     expect(api.keys.last, api.keys.first);
     expect(find.text('Plan published'), findsOneWidget);
-    await tester.tap(find.text('View Wi-Fi plan'));
+    await tester.tap(find.text('View plan'));
     await tester.pumpAndSettle();
     expect(find.byType(WiFiPlanDetailPage), findsOneWidget);
     expect(api.details, 1);
@@ -337,12 +339,12 @@ void main() {
   testWidgets('20B rejects an incomplete create response', (tester) async {
     final api = _PlanApi()..malformed = true;
     await _open(tester, api);
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();
     expect(find.text('Plan published'), findsNothing);
-    expect(find.text('Review Wi-Fi plan'), findsOneWidget);
+    expect(find.text('Review plan'), findsOneWidget);
     expect(api.posts, 1);
   });
 
@@ -355,15 +357,15 @@ void main() {
       find.text('You do not have permission to perform this action.'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     expect(api.posts, 0);
     api.sitesDenied = false;
     api.sitesEmpty = true;
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
-    expect(find.text('No locations have been added yet.'), findsOneWidget);
-    await tester.tap(find.text('Preview and publish'));
+    expect(find.text('Add a location first.'), findsOneWidget);
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     expect(api.posts, 0);
   });
@@ -371,14 +373,14 @@ void main() {
   testWidgets('20 edited details receive a fresh publish key', (tester) async {
     final api = _PlanApi()..failFirst = true;
     await _open(tester, api);
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Back to edit'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '4,000');
-    await tester.tap(find.text('Preview and publish'));
+    await tester.tap(find.text('Review plan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publish plan'));
     await tester.pumpAndSettle();

@@ -22,6 +22,8 @@ http.Response _json(Object body, [int code = 200]) => http.Response(
 class _Api {
   String status = 'GENERATING';
   String batchId = 'batch-001';
+  String? originalName;
+  int? reportedCount;
   String planName = '12-hour pass';
   bool countsAvailable = true;
   bool hasPlan = true;
@@ -40,7 +42,10 @@ class _Api {
     'plan_id': 'plan-001',
     'status': status,
     'requested_quantity': requestedQuantity,
-    'voucher_count': status == 'READY' ? requestedQuantity : 0,
+    'plan_name': originalName,
+    'voucher_count': status == 'READY'
+        ? (reportedCount ?? requestedQuantity)
+        : 0,
     'redeemed_count': !countsAvailable
         ? null
         : status == 'READY'
@@ -195,6 +200,39 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('keeps the original batch name after a plan is renamed', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..status = 'READY'
+      ..originalName = 'Original pass'
+      ..planName = 'Renamed';
+    await _open(tester, api);
+    expect(find.text('Original pass'), findsOneWidget);
+    expect(find.textContaining('Renamed'), findsWidgets);
+    expect(api.writes, 0);
+  });
+
+  testWidgets(
+    'partial READY cannot be printed and retry only reads the same batch',
+    (tester) async {
+      final api = _Api()
+        ..status = 'READY'
+        ..reportedCount = 7;
+      await _open(tester, api);
+      await tester.tap(find.textContaining('batch-001').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Vouchers ready'), findsNothing);
+      expect(find.text('Print or export'), findsNothing);
+      api.reportedCount = 20;
+      await tester.tap(find.text('Check status'));
+      await tester.pumpAndSettle();
+      expect(find.text('20 vouchers issued'), findsOneWidget);
+      expect(api.writes, 0);
+      expect(api.detailReads, 2);
+    },
+  );
+
   for (final size in [20, 30, 60, 100]) {
     testWidgets(
       'review $size vouchers before requesting and reading back the batch',
@@ -203,20 +241,17 @@ void main() {
           ..canIssue = true
           ..empty = true;
         await _open(tester, api);
-        await tester.tap(find.text('$size vouchers'));
+        await tester.tap(find.text('$size'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Review and generate'));
+        await tester.tap(find.text('Review $size vouchers'));
         await tester.pumpAndSettle();
         expect(api.writes, 0);
-        await tester.tap(find.text('Generate $size vouchers'));
+        await tester.tap(find.text('Create $size vouchers'));
         await tester.pumpAndSettle();
         expect(api.writes, 1);
         expect(api.requestedQuantity, size);
         expect(api.detailReads, 1);
-        expect(
-          find.textContaining('$size vouchers created once'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('$size vouchers issued'), findsOneWidget);
       },
     );
   }
@@ -229,10 +264,10 @@ void main() {
         ..batchId = '01a2c121-e86b-77ce-adb8-a94d47afa312';
       await _open(tester, api);
       expect(find.textContaining(api.batchId), findsNothing);
-      expect(find.textContaining('Mikocheni · VB-47AFA312'), findsOneWidget);
+      expect(find.textContaining('Mikocheni  ·  VB-47AFA312'), findsOneWidget);
       expect(find.text('20'), findsOneWidget);
-      expect(find.text('3'), findsOneWidget);
-      expect(find.text('17'), findsOneWidget);
+      expect(find.text('3 used'), findsOneWidget);
+      expect(find.text('20 issued'), findsOneWidget);
       expect(
         tester
             .widget<LinearProgressIndicator>(
@@ -244,9 +279,9 @@ void main() {
       await tester.tap(find.textContaining('VB-47AFA312'));
       await tester.pumpAndSettle();
       expect(api.detailReads, 1);
-      expect(find.text('20 issued'), findsOneWidget);
+      expect(find.text('17'), findsOneWidget);
       expect(find.textContaining(api.batchId), findsNothing);
-      await tester.tap(find.text('View unused codes'));
+      await tester.tap(find.text('View codes'));
       await tester.pumpAndSettle();
       expect(find.text('DEMO1234'), findsOneWidget);
       expect(api.writes, 0);
@@ -256,19 +291,19 @@ void main() {
   testWidgets('quantity and plan selection reach preview without a write', (
     tester,
   ) async {
-    final api = _Api();
+    final api = _Api()..canIssue = true;
     await _open(tester, api);
-    await tester.tap(find.text('30 vouchers'));
+    await tester.tap(find.text('30'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('TZS 2,000 each'));
+    await tester.tap(find.textContaining('TZS 2,000'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose site and Wi-Fi plan'), findsOneWidget);
-    await tester.tap(find.text('12-hour pass').last);
+    expect(find.textContaining('TZS 2,000'), findsWidgets);
+    await tester.tap(find.textContaining('12-hour pass').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Review and generate'));
+    await tester.tap(find.text('Review 30 vouchers'));
     await tester.pumpAndSettle();
-    expect(find.text('Generate 30 vouchers'), findsOneWidget);
-    expect(find.text('12-hour pass · Mikocheni · 30 vouchers'), findsOneWidget);
+    expect(find.text('Create 30 vouchers'), findsOneWidget);
+    expect(find.text('12-hour pass  ·  30 vouchers'), findsOneWidget);
     expect(api.writes, 0);
   });
 
@@ -280,16 +315,16 @@ void main() {
         ..countsAvailable = false
         ..hasPlan = false;
       await _open(tester, api);
-      expect(find.text('Review and generate'), findsNothing);
+      expect(find.text('Review 20 vouchers'), findsNothing);
       expect(find.textContaining('batch-001'), findsOneWidget);
-      expect(find.text('—'), findsNWidgets(2));
+      expect(find.text('—'), findsOneWidget);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       api.hasPlan = true;
       api.countsAvailable = true;
       await tester.tap(find.byTooltip('Refresh voucher batches'));
       await tester.pumpAndSettle();
-      expect(find.text('Review and generate'), findsOneWidget);
-      expect(find.text('17'), findsOneWidget);
+      expect(find.text('Review 20 vouchers'), findsOneWidget);
+      expect(find.text('20 issued'), findsOneWidget);
       expect(api.writes, 0);
     },
   );
@@ -314,17 +349,17 @@ void main() {
     final api = _Api();
     await _open(tester, api);
     expect(find.text('Voucher batches'), findsOneWidget);
-    expect(find.text('20 vouchers'), findsOneWidget);
-    await tester.tap(find.text('Review and generate'));
+    expect(find.text('20'), findsOneWidget);
+    await tester.tap(find.text('Review 20 vouchers'));
     await tester.pumpAndSettle();
     expect(find.text('DEMO1234'), findsOneWidget);
-    expect(find.text('Not redeemable'), findsOneWidget);
+    expect(find.text('Sample only. This code cannot be used.'), findsOneWidget);
     expect(api.writes, 0);
-    await tester.tap(find.text('Generate 20 vouchers'));
+    expect(find.text('Create 20 vouchers'), findsNothing);
     await tester.pumpAndSettle();
-    expect(find.textContaining('private voucher provisioner'), findsOneWidget);
+    expect(find.textContaining('Issuing unavailable'), findsOneWidget);
     expect(api.writes, 0);
-    await tester.tap(find.text('Back to batch details'));
+    await tester.tap(find.text('Edit batch'));
     await tester.pumpAndSettle();
     expect(find.text('Voucher batches'), findsOneWidget);
   });
@@ -334,18 +369,18 @@ void main() {
     await _open(tester, api);
     await tester.tap(find.textContaining('batch-001'));
     await tester.pumpAndSettle();
-    expect(find.text('Waiting for confirmation'), findsOneWidget);
+    expect(find.text('Creating vouchers'), findsOneWidget);
     api.status = 'FAILED';
-    await tester.tap(find.text('Check batch status'));
+    await tester.tap(find.text('Check status'));
     await tester.pumpAndSettle();
-    expect(find.text('Generation failed'), findsOneWidget);
-    await tester.tap(find.text('Review voucher draft'));
+    expect(find.text('Batch failed'), findsOneWidget);
+    await tester.tap(find.text('Review draft'));
     await tester.pumpAndSettle();
     api.status = 'READY';
     await tester.tap(find.textContaining('batch-001').first);
     await tester.pumpAndSettle();
-    expect(find.text('Batch batch-001 ready'), findsOneWidget);
-    expect(find.textContaining('20 vouchers created once'), findsOneWidget);
+    expect(find.text('Vouchers ready'), findsOneWidget);
+    expect(find.textContaining('20 vouchers issued'), findsOneWidget);
     expect(api.detailReads, 3);
     expect(api.writes, 0);
   });
@@ -365,11 +400,11 @@ void main() {
     await tester.tap(find.text('Jaribu tena'));
     await tester.pumpAndSettle();
     expect(find.text('Makundi ya vocha'), findsOneWidget);
-    expect(find.text('Kagua na uunde'), findsOneWidget);
-    await tester.tap(find.text('Kagua na uunde'));
+    expect(find.text('Kagua vocha 20'), findsOneWidget);
+    await tester.tap(find.text('Kagua vocha 20'));
     await tester.pumpAndSettle();
-    expect(find.text('MFANO123'), findsOneWidget);
-    expect(find.text('Haiwezi kutumika'), findsOneWidget);
+    expect(find.text('DEMO1234'), findsOneWidget);
+    expect(find.text('Huu ni mfano. Msimbo huu hautumiki.'), findsOneWidget);
     expect(tester.takeException(), isNull);
     expect(api.writes, 0);
   });

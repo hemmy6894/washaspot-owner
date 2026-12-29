@@ -1,132 +1,94 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../app/app_controller.dart';
-import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/brand_header.dart';
+import '../settings_layout.dart';
 import 'business_settings_page.dart';
 import '../settings_screen.dart';
 import 'message_templates_page.dart';
 import 'roles_permissions_page.dart';
 import '../../subscription/pages/subscription_page.dart';
 
-class OwnerSettingsPage extends StatelessWidget {
+class OwnerSettingsPage extends StatefulWidget {
   const OwnerSettingsPage({super.key});
+  @override
+  State<OwnerSettingsPage> createState() => _OwnerSettingsPageState();
+}
+
+class _OwnerSettingsPageState extends State<OwnerSettingsPage> {
+  bool _busy = false;
+  Future<void> _exit() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final app = context.read<AppController>();
+    var failed = false;
+    try {
+      await context.read<AuthRepository>().signOut();
+    } catch (_) {
+      failed = true;
+    }
+    if (!mounted) return;
+    if (failed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            app.languageCode == 'sw'
+                ? 'Kuondoka hakujathibitishwa.'
+                : 'Sign-out was not confirmed.',
+          ),
+        ),
+      );
+    }
+    app.signOut();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
-        children: [
-          const BrandHeader(),
-          const SizedBox(height: 20),
-          Text(
-            strings.text('more'),
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          Text(
-            strings.text('manageBusinessTeamIntegrations'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 15),
-          _SettingsGroup(
-            title: strings.text('business'),
-            subtitle: strings.text('businessSettingsSummary'),
-            icon: Icons.business_outlined,
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => const BusinessSettingsPage(),
-              ),
+    final u = SettingsLayout(context);
+    final roles = u.profile?.roles ?? [];
+    return Material(
+      type: MaterialType.transparency,
+      child: u.heroPage(
+        u.settings,
+        '${u.brand}  ·  ${roles.isEmpty ? u.l('Workspace', 'Akaunti') : roles.map(u.role).join(" · ")}',
+        [
+          u.summary(Icons.storefront_outlined, u.brand, u.profile?.email ?? ''),
+          u.gap(18),
+          u.h(u.l('Workspace', 'Akaunti')),
+          u.gap(10),
+          u.group([
+            u.link(
+              Icons.business_center_outlined,
+              u.business,
+              const BusinessSettingsPage(),
             ),
-          ),
-          _SettingsGroup(
-            title: strings.text('subscription'),
-            subtitle: strings.text('planRenewalPaymentHistory'),
-            icon: Icons.receipt_long_outlined,
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(builder: (_) => const SubscriptionPage()),
+            u.link(
+              Icons.receipt_long_outlined,
+              u.subscription,
+              const SubscriptionPage(),
             ),
-          ),
-          _SettingsGroup(
-            title: strings.text('peopleAndControls'),
-            subtitle: strings.text('rolesPermissionsAudit'),
-            icon: Icons.admin_panel_settings_outlined,
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => const RolesPermissionsPage(),
-              ),
+            u.link(
+              Icons.people_outline_rounded,
+              u.roles,
+              const RolesPermissionsPage(),
             ),
-          ),
-          _SettingsGroup(
-            title: strings.text('communicationAndData'),
-            subtitle: strings.text('templatesIntegrationsReporting'),
-            icon: Icons.forum_outlined,
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => const MessageTemplatesPage(),
-              ),
+            u.link(
+              Icons.forum_outlined,
+              u.messages,
+              const MessageTemplatesPage(),
             ),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-            ),
-            icon: const Icon(Icons.tune_rounded),
-            label: Text(strings.text('appearanceAndLanguage')),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () async {
-              final app = context.read<AppController>();
-              var signOutFailed = false;
-              try {
-                await context.read<AuthRepository>().signOut();
-              } on OwnerRepositoryException {
-                signOutFailed = true;
-              }
-              if (!context.mounted) {
-                return;
-              }
-              app.signOut();
-              if (signOutFailed) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(strings.text('signOutNotConfirmed'))),
-                );
-              }
-            },
-            icon: const Icon(Icons.logout_rounded),
-            label: Text(strings.text('signOut')),
-          ),
+          ]),
+          u.gap(16),
+          u.group([
+            u.link(Icons.tune_rounded, u.look, const SettingsScreen()),
+            if (_busy)
+              const LinearProgressIndicator()
+            else
+              u.tap(u.menu(Icons.logout_rounded, u.signout, red: true), _exit),
+          ]),
         ],
+        action: () => u.open(const SettingsScreen()),
+        label: u.look,
       ),
     );
   }
-}
-
-class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-  });
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
-    ),
-  );
 }

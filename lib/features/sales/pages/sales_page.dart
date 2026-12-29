@@ -1,12 +1,9 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/brand_header.dart';
-import '../../../shared/widgets/primary_button.dart';
 import '../sales_display.dart';
+import '../../../app/app_controller.dart';
 import 'agents_page.dart';
 import 'guest_payment_activity_page.dart';
 import 'payment_detail_page.dart';
@@ -14,274 +11,176 @@ import 'reports_page.dart';
 
 class SalesPage extends StatefulWidget {
   const SalesPage({super.key});
-
   @override
   State<SalesPage> createState() => _SalesPageState();
 }
 
 class _SalesPageState extends State<SalesPage> {
-  late Future<List<OwnerGuestSale>> _sales;
-  late Future<OwnerSalesSummary> _summary;
-
+  late Future<OwnerSalesSummary> summary;
   @override
   void initState() {
     super.initState();
-    _load();
+    summary = context.read<SalesRepository>().fetchTodaySalesSummary();
   }
 
-  void _load() {
-    final repository = context.read<SalesRepository>();
-    _sales = repository.fetchGuestSales();
-    _summary = repository.fetchTodaySalesSummary();
+  Future<void> refresh() async {
+    setState(() {
+      summary = context.read<SalesRepository>().fetchTodaySalesSummary();
+    });
+    try {
+      await summary;
+    } catch (_) {
+      /* FutureBuilder presents the error. */
+    }
   }
 
-  void _reload() => setState(_load);
-
-  void _open(Widget page) =>
-      Navigator.of(context)
-          .push<void>(MaterialPageRoute<void>(builder: (_) => page));
+  Future<void> open(Widget page) async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => page));
+    if (mounted) await refresh();
+  }
 
   @override
-  Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              children: [
-                const BrandHeader(),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        strings.text('wifiSales'),
-                        style: theme.textTheme.headlineMedium,
-                      ),
+  Widget build(BuildContext context) => FutureBuilder<OwnerSalesSummary>(
+    future: summary,
+    builder: (context, snap) {
+      final u = SalesLayout(context);
+      final app = context.read<AppController>();
+      if (snap.hasError) {
+        return u.block(
+          snap.error,
+          refresh,
+          () => app.requestTab(0),
+          home: true,
+        );
+      }
+      final data = snap.data;
+      final settled = data?.settledAmount;
+      return u.heroPage(
+        u.sales,
+        '${u.today}  ·  ${u.all}',
+        [
+          if (data == null)
+            const Center(child: CircularProgressIndicator())
+          else ...[
+            u.box(
+              u.col([
+                u.lane([
+                  u.disc(Icons.receipt_long_outlined, d: 34),
+                  u.sp(11),
+                  Expanded(
+                    child: u.txt(
+                      u.l('Confirmed sales', 'Mauzo yaliyothibitishwa'),
+                      15,
+                      u.muted,
+                      bold,
                     ),
-                    PopupMenuButton<String>(
-                      tooltip: strings.text('more'),
-                      icon: const Icon(Icons.more_vert),
-                      onSelected: (value) => _open(
-                        value == 'reports'
-                            ? const ReportsPage()
-                            : const AgentsPage(),
-                      ),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'reports',
-                          child: Text(strings.text('reportsAndExports')),
-                        ),
-                        PopupMenuItem(
-                          value: 'agents',
-                          child: Text(strings.text('resellersAndAgents')),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                Text(
-                  '${strings.text('allLocations')} · ${strings.text('today')}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 28),
-                FutureBuilder<OwnerSalesSummary>(
-                  future: _summary,
-                  builder: (context, snapshot) {
-                    final total = snapshot.data?.confirmedAmount;
-                    final settled = snapshot.data?.settledAmount;
-                    final loading =
-                        snapshot.connectionState != ConnectionState.done;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _InfoCard(
-                          title:
-                              '${strings.text('customersPaid')} · ${loading
-                                  ? '…'
-                                  : total == null
-                                  ? '—'
-                                  : 'TZS ${NumberFormat.decimalPattern('en').format(total)}'}',
-                          subtitle: snapshot.hasError
-                              ? saleReadError(snapshot.error, strings)
-                              : strings.text('customersPaidHint'),
-                          onTap: snapshot.hasError ? _reload : null,
-                        ),
-                        const SizedBox(height: 12),
-                        _InfoCard(
-                          title:
-                              '${strings.text('moneySettled')} · ${loading
-                                  ? '…'
-                                  : settled == null
-                                  ? '—'
-                                  : 'TZS ${NumberFormat.decimalPattern('en').format(settled)}'}',
-                          subtitle: settled == null && !loading
-                              ? strings.text('settledUnavailable')
-                              : strings.text('settledHint'),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                FutureBuilder<List<OwnerGuestSale>>(
-                  future: _sales,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const _InfoCard(title: '…', subtitle: '');
-                    }
-                    if (snapshot.hasError) {
-                      return _InfoCard(
-                        title: saleReadError(snapshot.error, strings),
-                        subtitle: strings.text('retry'),
-                        onTap: _reload,
-                      );
-                    }
-                    final sales = snapshot.data ?? const [];
-                    final pending = sales
-                        .where((sale) => sale.status == 'PENDING')
-                        .firstOrNull;
-                    final refund = sales
-                        .where(
-                          (sale) =>
-                              sale.refundStatus != null &&
-                              sale.refundStatus != 'NONE' &&
-                              sale.refundStatus != 'NOT_REQUESTED',
-                        )
-                        .firstOrNull;
-                    return _InfoCard(
-                      children: [
-                        if (pending != null)
-                          _LinkRow(
-                            title: orderLabel(pending.saleId, strings),
-                            subtitle:
-                                '${saleStatusLabel(pending.status, strings)} · ${strings.text('notIncludedConfirmed')}',
-                            onTap: () => _open(
-                              PaymentDetailPage(saleId: pending.saleId),
-                            ),
-                          )
-                        else
-                          _LinkRow(
-                            title: strings.text('paymentActivity'),
-                            subtitle: sales.isEmpty
-                                ? strings.text('noGuestSales')
-                                : strings.text('confirmedSales'),
-                            onTap: () =>
-                                _open(const GuestPaymentActivityPage()),
-                          ),
-                        Divider(color: theme.colorScheme.outline),
-                        _LinkRow(
-                          title: strings.text('refundReview'),
-                          subtitle: strings.text('refundReviewHint'),
-                          onTap: () => _open(
-                            refund == null
-                                ? const GuestPaymentActivityPage()
-                                : PaymentDetailPage(saleId: refund.saleId),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                _InfoCard(
-                  title: strings.text('subscriptionFeeSeparate'),
-                  subtitle: strings.text('subscriptionFeeHint'),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-            child: PrimaryButton(
-              label: strings.text('viewReconcilePayments'),
-              onPressed: () => _open(const GuestPaymentActivityPage()),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({this.title, this.subtitle, this.children, this.onTap});
-  final String? title;
-  final String? subtitle;
-  final List<Widget>? children;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: EdgeInsets.zero,
-      child: SizedBox(
-        width: double.infinity,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(15),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: children == null
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title ?? '',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(subtitle ?? '', style: theme.textTheme.bodySmall),
-                    ],
-                  )
-                : Column(children: children!),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LinkRow extends StatelessWidget {
-  const _LinkRow({
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
                   ),
-                ),
-                Text(subtitle, style: theme.textTheme.bodySmall),
-              ],
+                  u.tap(
+                    u.ico(Icons.refresh_rounded, 21),
+                    refresh,
+                    label: u.l('Refresh', 'Onyesha upya'),
+                  ),
+                ]),
+                u.gap(10),
+                u.fit(u.txt(money(data.confirmedAmount), 33, u.ink, heavy)),
+                u.gap(14),
+                u.line(),
+                u.gap(13),
+                u.lane([
+                  u.ico(Icons.account_balance_outlined, 19, u.muted),
+                  u.sp(8),
+                  Expanded(
+                    child: u.txt(u.l('Settled', 'Yaliyolipwa'), 14, u.muted),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * .42,
+                    ),
+                    child: u.fit(
+                      u.txt(
+                        settled == null ? u.none : money(settled),
+                        16,
+                        u.ink,
+                        bold,
+                      ),
+                    ),
+                  ),
+                ]),
+              ]),
+              y: 16,
             ),
-          ),
-          const Icon(Icons.chevron_right_rounded),
+            u.gap(21),
+            u.tap(
+              u.h(
+                u.l('Latest payments', 'Malipo ya hivi karibuni'),
+                u.l('See all', 'Yote'),
+              ),
+              () => open(const GuestPaymentActivityPage()),
+            ),
+            u.gap(10),
+            if (data.latest.isEmpty)
+              u.box(
+                u.col([
+                  u.gap(11),
+                  Center(
+                    child: u.disc(Icons.receipt_long_outlined, d: 50, r: 25),
+                  ),
+                  u.gap(12),
+                  u.txt(
+                    u.l('No payments today', 'Hakuna malipo leo'),
+                    18,
+                    u.ink,
+                    bold,
+                    TextAlign.center,
+                  ),
+                  u.gap(10),
+                ]),
+              )
+            else
+              u.group([
+                for (final sale in data.latest.take(3))
+                  u.transaction(
+                    sale,
+                    () => open(
+                      PaymentDetailPage(saleId: sale.saleId, fromSales: true),
+                    ),
+                  ),
+              ]),
+            u.gap(17),
+            u.group([
+              for (final (ic, s, page) in [
+                (
+                  Icons.insert_chart_outlined_rounded,
+                  u.reports,
+                  const ReportsPage(),
+                ),
+                (
+                  Icons.people_alt_outlined,
+                  u.l('Agents and resellers', 'Mawakala na wauzaji'),
+                  const AgentsPage(),
+                ),
+              ])
+                u.tap(
+                  u.pad(
+                    u.lane([
+                      u.ico(ic, 22),
+                      u.sp(12),
+                      Expanded(child: u.txt(s, 15, u.ink, bold)),
+                      u.ico(Icons.chevron_right_rounded, 20, u.muted),
+                    ]),
+                    1,
+                    16,
+                  ),
+                  () => open(page),
+                ),
+            ]),
+          ],
         ],
-      ),
-    );
-  }
+        action: () => app.requestTab(4),
+        label: u.l('More', 'Zaidi'),
+        refresh: refresh,
+      );
+    },
+  );
 }

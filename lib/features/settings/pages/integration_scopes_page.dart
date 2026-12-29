@@ -1,26 +1,74 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../shared/widgets/notice_card.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
+import '../settings_layout.dart';
+
+import 'customer_payments_page.dart';
 
 class IntegrationScopesPage extends StatelessWidget {
   const IntegrationScopesPage({super.key, required this.integration});
-  final Map<String, Object?> integration;
-
+  final RecordData integration;
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    final scopes = (integration['scopes'] as List<Object?>? ?? const []).map((scope) => scope.toString()).toList();
-    return Scaffold(appBar: OwnerAppBar(title: integration['name']?.toString() ?? strings.text('integrationsAndApi')), body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 20), children: [
-      Text(integration['status']?.toString() ?? 'UNKNOWN', style: Theme.of(context).textTheme.bodySmall),
-      const SizedBox(height: 14),
-      NoticeCard(title: integration['credential_present'] == true ? strings.text('connectionActive') : strings.text('notConfigured'), message: strings.text('credentialValueNotDisplayed'), color: Theme.of(context).colorScheme.primary, surface: Theme.of(context).colorScheme.surfaceContainerHighest),
-      const SizedBox(height: 14),
-      Text(strings.text('authorizedScope'), style: Theme.of(context).textTheme.titleSmall),
-      if (scopes.isEmpty) Text(strings.text('noIntegrationScopes')) else for (final scope in scopes) Text(scope),
-      const SizedBox(height: 18),
-      Text(strings.text('integrationMetadataOnly')),
-    ]));
+    final u = SettingsLayout(context);
+    final name = integration['name'] as String;
+    final scopes = settingStrings(integration['scopes']);
+    return u.page(
+      name,
+      [
+        u.summary(
+          Icons.account_balance_wallet_outlined,
+          name,
+          name == 'PalmPesa' ? u.customer : u.links,
+          state: u.status(
+            (integration['guest_status'] ?? integration['status']) as String?,
+          ),
+          level: integration['status'] == 'ACTIVE' ? 0 : 1,
+        ),
+        u.gap(22),
+        u.h(u.l('Assigned access', 'Ruhusa alizopewa')),
+        u.gap(11),
+        if (scopes.isEmpty)
+          u.note(Icons.shield_outlined, u.empty)
+        else
+          u.group([
+            for (final code in scopes)
+              switch (code) {
+                'guest.payments.request' => u.item(
+                  Icons.payments_outlined,
+                  u.l('Payment requests', 'Maombi ya malipo'),
+                  u.customer,
+                  arrow: false,
+                ),
+                'guest.payments.status' => u.item(
+                  Icons.receipt_long_outlined,
+                  u.l('Payment status', 'Hali ya malipo'),
+                  u.l('Read only', 'Kusoma tu'),
+                  arrow: false,
+                ),
+                _ => u.item(Icons.shield_outlined, code, u.links, arrow: false),
+              },
+          ]),
+        if (name != 'PalmPesa') ...[
+          u.gap(19),
+          u.note(
+            Icons.lock_outline_rounded,
+            u.l(
+              'Credential value is not displayed.',
+              'Taarifa za siri hazionyeshwi.',
+            ),
+          ),
+        ],
+      ],
+      actions: [
+        if (name == 'PalmPesa')
+          u.secondary(
+            u.customer,
+            onPressed: () async {
+              await u.open(const CustomerPaymentsPage());
+              if (context.mounted) Navigator.pop(context);
+            },
+          ),
+      ],
+    );
   }
 }

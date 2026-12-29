@@ -1,124 +1,73 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
-import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
+import '../settings_layout.dart';
+
 import 'integration_scopes_page.dart';
 import 'customer_payments_page.dart';
 
 class IntegrationsPage extends StatefulWidget {
   const IntegrationsPage({super.key});
   @override
-  State<IntegrationsPage> createState() => _IntegrationsPageState();
+  State<IntegrationsPage> createState() => _Integrations();
 }
 
-class _IntegrationsPageState extends State<IntegrationsPage> {
-  late Future<List<Map<String, Object?>>> _integrations;
-  late Future<Map<String, Object?>> _status;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  void _load() {
-    final repository = context.read<OwnerSettingsRepository>();
-    _integrations = repository.fetchIntegrations();
-    _status = repository.fetchIntegrationStatus();
+class _Integrations extends State<IntegrationsPage> {
+  Future<List<RecordData>>? services;
+  void refresh() => setState(() {
+    services = null;
+  });
+  Future<void> show(SettingsLayout u, Widget page) async {
+    await u.open(page);
+    if (mounted) refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('integrationsAndApi')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-        children: [
-          Text(
-            strings.text('approvedBusinessConnections'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          FutureBuilder<Map<String, Object?>>(
-            future: _status,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return Card(
-                  child: ListTile(
-                    leading: const CircularProgressIndicator(),
-                    title: Text(strings.text('providerCheck')),
+    final u = SettingsLayout(context);
+    return u.load(
+      u.links,
+      services ??= context.read<OwnerSettingsRepository>().fetchIntegrations(),
+      refresh,
+      (list) => u.page(
+        u.links,
+        [
+          u.h(u.l('Connected services', 'Huduma zilizounganishwa')),
+          u.gap(12),
+          if (list.isEmpty)
+            u.note(Icons.hub_outlined, u.empty)
+          else
+            u.group([
+              for (final service in list)
+                u.item(
+                  Icons.account_balance_wallet_outlined,
+                  service['name'] as String,
+                  service['name'] == 'PalmPesa'
+                      ? u.customer
+                      : u.l('Service access', 'Ruhusa za huduma'),
+                  status: u.status(
+                    (service['guest_status'] ?? service['status']) as String?,
                   ),
-                );
-              }
-              if (snapshot.hasError) {
-                return Card(
-                  child: ListTile(
-                    title: Text(strings.text('integrationsLoadFailed')),
-                    trailing: IconButton(
-                      onPressed: () => setState(_load),
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ),
-                );
-              }
-              final status = snapshot.data ?? const {};
-              return Card(
-                child: ListTile(
-                  title: Text(status['provider']?.toString() ?? 'PALMPESA'),
-                  subtitle: Text(
-                    strings.locale.languageCode == 'sw'
-                        ? 'Malipo ya wateja'
-                        : 'Customer payments',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const CustomerPaymentsPage(),
-                    ),
-                  ),
+                  level: service['status'] == 'ACTIVE' ? 0 : 1,
+                  onTap: () =>
+                      show(u, IntegrationScopesPage(integration: service)),
                 ),
-              );
-            },
+            ]),
+          u.gap(19),
+          u.note(
+            Icons.shield_outlined,
+            u.l(
+              'Review what each service can access.',
+              'Angalia ruhusa za kila huduma.',
+            ),
           ),
-          FutureBuilder<List<Map<String, Object?>>>(
-            future: _integrations,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const LinearProgressIndicator();
-              }
-              if (snapshot.hasError) {
-                return Text(strings.text('integrationsLoadFailed'));
-              }
-              final items = snapshot.data ?? const [];
-              if (items.isEmpty) {
-                return Card(
-                  child: ListTile(title: Text(strings.text('noIntegrations'))),
-                );
-              }
-              return Column(
-                children: [
-                  for (final item in items)
-                    Card(
-                      child: ListTile(
-                        title: Text(item['name']?.toString() ?? ''),
-                        subtitle: Text(
-                          '${item['status'] ?? 'UNKNOWN'} · ${strings.text('readOnly')}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                IntegrationScopesPage(integration: item),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
+        ],
+        actions: [
+          if (!list.any((s) => s['name'] == 'PalmPesa'))
+            u.secondary(
+              u.customer,
+              onPressed: () => show(u, const CustomerPaymentsPage()),
+            ),
         ],
       ),
     );

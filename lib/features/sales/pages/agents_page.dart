@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../app/app_strings.dart';
 import '../../../core/data/owner_repositories.dart';
-import '../../../shared/widgets/owner_app_bar.dart';
-import '../../../shared/widgets/primary_button.dart';
+import '../agent_layout.dart';
 import 'agent_detail_page.dart';
 import 'invite_agent_page.dart';
 
@@ -15,96 +13,150 @@ class AgentsPage extends StatefulWidget {
 }
 
 class _AgentsPageState extends State<AgentsPage> {
-  late Future<List<OwnerAgent>> _agents;
+  late Future<(List<OwnerAgent>, AgentOptions)> _future;
   @override
   void initState() {
     super.initState();
     _load();
   }
 
-  void _load() => _agents = context.read<AgentRepository>().fetchAgents();
+  void _load() {
+    final repo = context.read<AgentRepository>();
+    _future = withAgentOptions(repo.fetchAgents(), repo);
+  }
+
+  void _reload() => setState(_load);
+  Future<void> _open(Widget page) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => page),
+    );
+    if (mounted) _reload();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final strings = AppStrings.of(context);
-    return Scaffold(
-      appBar: OwnerAppBar(title: strings.text('resellersAndAgents')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 20),
-        children: [
-          Text(
-            strings.text('manageAssignedSalesAccess'),
-            style: Theme.of(context).textTheme.bodySmall,
+    final ui = AgentLayout(context);
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return ui.loadingPage(ui.agents);
+        }
+        if (snapshot.hasError) {
+          return ui.problem(ui.agents, snapshot.error, _reload, list: true);
+        }
+        final (agents, options) = snapshot.requireData;
+        final sections = [
+          (
+            ui.l('Active agents', 'Mawakala hai'),
+            agents.where((a) => a.active),
           ),
-          const SizedBox(height: 12),
-          FutureBuilder<List<OwnerAgent>>(
-            future: _agents,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Card(
-                  child: ListTile(
-                    leading: CircularProgressIndicator(),
-                    title: Text('Loading agents'),
-                  ),
-                );
-              }
-              if (snapshot.hasError) {
-                return Card(
-                  child: ListTile(
-                    title: Text(strings.text('agentsLoadFailed')),
-                    trailing: IconButton(
-                      onPressed: () => setState(_load),
-                      icon: const Icon(Icons.refresh),
-                    ),
-                  ),
-                );
-              }
-              final agents = snapshot.data ?? const [];
-              if (agents.isEmpty) {
-                return Card(
-                  child: ListTile(title: Text(strings.text('noAgents'))),
-                );
-              }
-              return Column(
-                children: [
-                  for (final agent in agents)
-                    Card(
-                      child: ListTile(
-                        title: Text(agent.name),
-                        subtitle: Text(
-                          '${agent.status} · ${agent.invitationStatus ?? ''}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                AgentDetailPage(agentId: agent.agentId),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
+          (ui.l('Invitations', 'Mialiko'), agents.where((a) => a.invited)),
+          (
+            ui.l('Suspended', 'Waliosimamishwa'),
+            agents.where((a) => !a.active && !a.invited),
           ),
-          const SizedBox(height: 14),
-          PrimaryButton(
-            label: strings.text('inviteResellerOrAgent'),
-            onPressed: () async {
-              await Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => const InviteAgentPage(),
+        ];
+        return ui.page(
+          ui.agents,
+          [
+            ui.lane([
+              ui.ico(Icons.place_outlined),
+              ui.sp(6),
+              Expanded(child: ui.txt(ui.all, 15, ui.muted)),
+              ui.tap(
+                SizedBox(
+                  width: 42,
+                  height: 40,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ui.ico(Icons.refresh_rounded),
+                  ),
                 ),
-              );
-              if (mounted) {
-                setState(() {
-                  _load();
-                });
-              }
-            },
-          ),
-        ],
-      ),
+                _reload,
+                label: ui.l('Refresh', 'Onyesha upya'),
+              ),
+            ]),
+            ui.gap(11),
+            if (agents.isEmpty) ...[
+              ui.gap(70),
+              Center(child: ui.disc(Icons.group_add_outlined, d: 76, r: 38)),
+              ui.gap(20),
+              ui.txt(
+                ui.l('No agents yet', 'Bado hakuna mawakala'),
+                22,
+                ui.ink,
+                heavy,
+                TextAlign.center,
+              ),
+              ui.gap(10),
+              ui.txt(
+                ui.l(
+                  'Invite someone to help with sales.',
+                  'Alika mtu akusaidie kuuza.',
+                ),
+                15,
+                ui.muted,
+                reg,
+                TextAlign.center,
+              ),
+            ] else
+              for (final (label, rows) in sections)
+                if (rows.isNotEmpty) ...[
+                  ui.h(label, rows.length.toString()),
+                  ui.gap(11),
+                  ui.group([
+                    for (final a in rows)
+                      ui.tap(
+                        ui.pad(
+                          ui.lane([
+                            ui.avatar(a),
+                            ui.sp(12),
+                            Expanded(
+                              child: ui.col([
+                                ui.txt(a.name, 16, ui.ink, bold),
+                                ui.gap(4),
+                                ui.txt(
+                                  ui.locations(options, a.siteIds),
+                                  13,
+                                  ui.muted,
+                                  reg,
+                                ),
+                              ]),
+                            ),
+                            ui.sp(6),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.sizeOf(context).width * .32,
+                              ),
+                              child: ui.fit(
+                                ui.badge(ui.status(a), type: ui.tone(a)),
+                              ),
+                            ),
+                            ui.sp(4),
+                            ui.ico(Icons.chevron_right_rounded, 18, ui.muted),
+                          ]),
+                          0,
+                          15,
+                        ),
+                        () => _open(AgentDetailPage(agentId: a.agentId)),
+                      ),
+                  ]),
+                  ui.gap(21),
+                ],
+          ],
+          actions: [
+            ui.primary(
+              ui.invite,
+              ic: Icons.person_add_alt_1_rounded,
+              onPressed: () => _open(const InviteAgentPage()),
+            ),
+            ui.secondary(ui.back, onPressed: () => Navigator.maybePop(context)),
+          ],
+        );
+      },
     );
   }
 }
