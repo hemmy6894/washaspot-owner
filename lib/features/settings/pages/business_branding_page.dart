@@ -136,7 +136,7 @@ class _BrandState extends State<_Brand> {
   void edit(SettingsLayout u) {
     if (busy) return;
     display.text = brand['display_name'] as String? ?? u.brand;
-    color.text = brand['primary_color'] as String? ?? '#00675E';
+    color.text = brand['primary_color'] as String? ?? '#135EE8';
     en.text = brand['welcome_text_en'] as String? ?? 'Welcome to Wi-Fi';
     sw.text = brand['welcome_text_sw'] as String? ?? 'Karibu kwenye Wi-Fi';
     filename = null;
@@ -336,6 +336,7 @@ class _BrandState extends State<_Brand> {
       spacing: 6,
       children: [
         for (final hex in [
+          '#135EE8',
           '#00675E',
           '#1352A0',
           '#713C96',
@@ -456,8 +457,8 @@ class _BrandState extends State<_Brand> {
           'brandingInput' => u.note(
             Icons.info_outline,
             u.l(
-              'Fill in each field and use a colour like #00675E.',
-              'Jaza kila sehemu na utumie rangi kama #00675E.',
+              'Fill in each field and use a colour like #135EE8.',
+              'Jaza kila sehemu na utumie rangi kama #135EE8.',
             ),
             warn: true,
           ),

@@ -654,16 +654,16 @@ void main() {
 
     expect(darkSelectedIconColor, accent);
     expect(darkSelectedLabelColor, accent);
-    expect(accent, const Color(0xFF72E0CF));
-    expect(lightSelectedIconTheme, isNull);
+    expect(accent, const Color(0xFF76baff));
+    expect(lightSelectedIconTheme?.color, lightTheme.colorScheme.primary);
     expect(lightSelectedLabelColor, lightTheme.colorScheme.primary);
-    expect(lightTheme.scaffoldBackgroundColor, const Color(0xFFECF4F2));
+    expect(lightTheme.scaffoldBackgroundColor, const Color(0xFFf4f7fc));
     expect(lightTheme.colorScheme.surface, const Color(0xFFFFFFFF));
-    expect(lightTheme.colorScheme.primary, const Color(0xFF00675E));
-    expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF101B1F));
-    expect(darkTheme.colorScheme.surface, const Color(0xFF18272D));
-    expect(darkTheme.colorScheme.primary, const Color(0xFF006C60));
-    expect(darkTheme.colorScheme.onSurface, const Color(0xFFEDF7F6));
+    expect(lightTheme.colorScheme.primary, const Color(0xFF135ee8));
+    expect(darkTheme.scaffoldBackgroundColor, const Color(0xFF06080d));
+    expect(darkTheme.colorScheme.surface, const Color(0xFF121721));
+    expect(darkTheme.colorScheme.primary, const Color(0xFF1864ec));
+    expect(darkTheme.colorScheme.onSurface, const Color(0xFFf7f9ff));
   });
 
   testWidgets('owner signs in with email code and reaches dashboard', (
@@ -1617,9 +1617,7 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       await tester.tap(find.text('Sales').last);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.text('See all'),
-      );
+      await tester.tap(find.text('See all'));
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('TZS 2,000').first);
       await tester.pumpAndSettle();
@@ -1637,9 +1635,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Create report'));
       await tester.pumpAndSettle();
       expect(find.text('Preparing report'), findsWidgets);
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Check status'),
-      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Check status'));
       await tester.pumpAndSettle();
       expect(find.text('Report ready'), findsWidgets);
       await tester.tap(find.text('Back to reports'));
@@ -1651,9 +1647,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agents and resellers').last);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(FilledButton, 'Invite an agent'),
-      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Invite an agent'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'New Agent');
       await tester.enterText(find.byType(TextField).last, 'agent@example.test');
@@ -1712,6 +1706,7 @@ void main() {
         await tester.tap(target);
         await tester.pumpAndSettle();
       }
+
       Future<void> back() async {
         await tester.pageBack();
         await tester.pumpAndSettle();

@@ -52,19 +52,19 @@ class AuthSkyline extends CustomPainter {
         ..style = PaintingStyle.fill
         ..color = color,
     );
-    const deep = Color(0xff00453f);
-    const light = Color(0xffbaf2dc);
-    const near = Color(0xff00524e);
+    const deep = Color(0xff031141);
+    const light = Color(0xffcce8ff);
+    const near = Color(0xff06267a);
     final sky = dark
         ? [
-            const Color(0xff10252c),
-            const Color(0xff114344),
-            const Color(0xff27877b),
+            const Color(0xff050912),
+            const Color(0xff092c78),
+            const Color(0xff2072f5),
           ]
         : [
-            const Color(0xff003d3b),
-            const Color(0xff00675e),
-            const Color(0xff5cbba2),
+            const Color(0xff040f32),
+            const Color(0xff135ee8),
+            const Color(0xff6db6ff),
           ];
     const frame = Rect.fromLTWH(0, 0, 393, 254);
     c.drawRect(
@@ -92,10 +92,10 @@ class AuthSkyline extends CustomPainter {
           ..color = light.withAlpha(29 - i * 7),
       );
     }
-    final disc = dark ? const Color(0xffc3f7ee) : const Color(0xffffdf9f);
+    final disc = dark ? const Color(0xffd1eaff) : const Color(0xffffdf9f);
     circle(281, 133, 32, disc);
     if (dark) {
-      circle(270, 123, 29, const Color(0xff19635e));
+      circle(270, 123, 29, const Color(0xff1e60cc));
       for (int j = 0; j < 25; j++) {
         circle(
           r.nextDouble() * 393,
@@ -146,7 +146,7 @@ class AuthSkyline extends CustomPainter {
         ..lineTo(393, 151)
         ..lineTo(393, 195)
         ..lineTo(0, 195),
-      const Color(0xff84c4ae).withAlpha(88),
+      const Color(0xff85bbff).withAlpha(88),
     );
     for (int k = 0; k < 2; k++) {
       for (double x = 0; x < 393;) {
@@ -157,7 +157,7 @@ class AuthSkyline extends CustomPainter {
           182 - h,
           w,
           h,
-          k == 0 ? const Color(0xff5cae9b) : const Color(0xff318d80),
+          k == 0 ? const Color(0xff71abff) : const Color(0xff458aff),
         );
         x += w + r.nextDouble() * 4;
       }
@@ -198,16 +198,16 @@ class AuthSkyline extends CustomPainter {
       }
     }
 
-    tower(177, 144, 14, const Color(0xff127568), 0);
-    tower(192, 132, 19, const Color(0xff106a60), 1);
+    tower(177, 144, 14, const Color(0xff1964e7), 0);
+    tower(192, 132, 19, const Color(0xff145bef), 1);
     tower(224, 125, 14, near, 0);
     tower(240, 121, 13, near, 0);
-    tower(305, 142, 28, const Color(0xff127568), 0);
-    tower(326, 108, 18, const Color(0xff176d66), 1);
+    tower(305, 142, 28, const Color(0xff1964e7), 0);
+    tower(326, 108, 18, const Color(0xff1466e0), 1);
     tower(347, 93, 19, near, 2);
     line(356, 88, 356, 70, near, 1.4);
     tower(365, 126, 18, near, 0);
-    tower(382, 116, 19, const Color(0xff0a665d), 1);
+    tower(382, 116, 19, const Color(0xff145edf), 1);
     for (double x = 140; x < 393;) {
       final h = 7 + r.nextDouble() * 18;
       rect(x, 184 - h, 11, h, near);
@@ -224,7 +224,7 @@ class AuthSkyline extends CustomPainter {
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xff32998b), Color(0xff005b56)],
+          colors: [Color(0xff347ffc), Color(0xff0946bb)],
         ).createShader(sea),
     );
     for (int n = 0; n < 102; n++) {
@@ -276,7 +276,7 @@ class AuthSkyline extends CustomPainter {
       line(x, 162 + x * .086, x + 2, 162 + x * .086, deep, 1);
     }
     line(0, 167, 202, 184, deep, 5);
-    line(0, 164, 202, 181, const Color(0xff89cfbb), 1);
+    line(0, 164, 202, 181, const Color(0xff8cc8ff), 1);
     for (double x = 0; x < 35; x += 7) {
       rect(x, 166, 5, 26, deep);
     }
@@ -303,14 +303,14 @@ class AuthSkyline extends CustomPainter {
         ..moveTo(241, 185)
         ..quadraticBezierTo(239, 192, 232, 199)
         ..lineTo(241, 199),
-      const Color(0xffd9f9e8),
+      const Color(0xffe4f0ff),
     );
     fill(
       Path()
         ..moveTo(244, 188)
         ..lineTo(251, 199)
         ..lineTo(244, 199),
-      const Color(0xffabdcca),
+      const Color(0xffa8ceff),
     );
     if (dark) rect(0, 80, 393, 175, const Color(0x22203944));
     c.restore();

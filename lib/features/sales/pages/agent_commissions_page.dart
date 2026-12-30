@@ -128,7 +128,7 @@ class _AgentCommissionsState extends State<AgentCommissionsPage> {
                     ),
                   ]),
                 ]),
-                fill: const Color(0xff00675e),
+                fill: const Color(0xff135ee8),
                 x: 20,
                 y: 20,
               ),

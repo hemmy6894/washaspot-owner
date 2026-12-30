@@ -4,7 +4,7 @@ import 'package:washaspot_owner/features/auth/auth_skyline.dart';
 
 import '../../app/app_strings.dart';
 
-const white = Colors.white, foam = Color(0xffc6f8e2), deep = Color(0xff004a44);
+const white = Colors.white, foam = Color(0xffdcecff), deep = Color(0xff071944);
 const bold = FontWeight.w700, heavy = FontWeight.w800, reg = FontWeight.w400;
 
 /// Presentation shared by the dashboard and billing screens.
@@ -84,6 +84,7 @@ class OwnerLayout {
     height: d,
     decoration: BoxDecoration(
       color: fill ?? mint,
+      gradient: fill == foam ? WashaSpotTheme.logoFinish : null,
       borderRadius: BorderRadius.circular(r),
     ),
     child: ico(i, d == 31 ? 19 : d * .53, tint),
@@ -108,7 +109,7 @@ class OwnerLayout {
       boxShadow: shadow
           ? [
               BoxShadow(
-                color: const Color(0xff003d36).withAlpha(dark ? 29 : 10),
+                color: const Color(0xff051d49).withAlpha(dark ? 29 : 10),
                 blurRadius: 14,
                 offset: const Offset(0, 4),
               ),
@@ -128,6 +129,7 @@ class OwnerLayout {
   }) => FilledButton(
     onPressed: loading ? null : onPressed,
     style: FilledButton.styleFrom(
+      backgroundBuilder: WashaSpotTheme.primaryFinish,
       visualDensity: VisualDensity.standard,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
       minimumSize: const Size(0, 53),
@@ -212,9 +214,9 @@ class OwnerLayout {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                Color(dark ? 0xff10252c : 0xff003f3c),
-                Color(dark ? 0xd0113438 : 0xc0004945),
-                const Color(0x00004742),
+                Color(dark ? 0xff050912 : 0xff081942),
+                Color(dark ? 0xd0082258 : 0xc00b2e76),
+                const Color(0x00003986),
               ],
               stops: const [0, .37, .70],
             ),

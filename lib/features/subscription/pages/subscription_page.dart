@@ -98,7 +98,7 @@ class _SubscriptionLayout extends BillingLayout {
             borderRadius: BorderRadius.circular(22),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xff003d36).withAlpha(16),
+                color: const Color(0xff051d49).withAlpha(16),
                 blurRadius: 18,
                 offset: const Offset(0, 6),
               ),

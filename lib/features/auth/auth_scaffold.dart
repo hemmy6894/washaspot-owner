@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_strings.dart';
+import '../../app/washaspot_theme.dart';
 
 import 'auth_skyline.dart';
 
@@ -46,7 +47,7 @@ class AuthScaffold extends StatelessWidget {
       ),
       inputDecorationTheme: t.inputDecorationTheme.copyWith(
         filled: true,
-        fillColor: dark ? const Color(0xff132228) : const Color(0xfff9fcfb),
+        fillColor: dark ? const Color(0xff101522) : const Color(0xfff9fbff),
         prefixIconColor: colors.onSurfaceVariant,
         suffixIconColor: colors.onSurfaceVariant,
         contentPadding: EdgeInsets.fromLTRB(
@@ -56,7 +57,7 @@ class AuthScaffold extends StatelessWidget {
           compact ? 14 : 17,
         ),
         hintStyle: t.textTheme.bodyLarge?.copyWith(
-          color: dark ? const Color(0xff92acae) : const Color(0xff657d7f),
+          color: dark ? const Color(0xff889db9) : const Color(0xff69788d),
           fontSize: 15,
           letterSpacing: 0,
         ),
@@ -78,6 +79,7 @@ class AuthScaffold extends StatelessWidget {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundBuilder: WashaSpotTheme.primaryFinish,
           disabledBackgroundColor: colors.surfaceContainerHighest,
           disabledForegroundColor: colors.onSurfaceVariant,
           backgroundColor: colors.primary,
@@ -122,12 +124,12 @@ class AuthScaffold extends StatelessWidget {
                         width: 39,
                         height: 39,
                         decoration: BoxDecoration(
-                          color: const Color(0xffc6f8e2),
+                          gradient: WashaSpotTheme.logoFinish,
                           borderRadius: BorderRadius.circular(13),
                         ),
                         child: const Icon(
                           Icons.wifi_rounded,
-                          color: Color(0xff004a44),
+                          color: WashaSpotTheme.logoInk,
                           size: 25,
                         ),
                       ),
@@ -164,7 +166,7 @@ class AuthScaffold extends StatelessWidget {
                             BoxShadow(
                               blurRadius: 27,
                               offset: const Offset(0, 8),
-                              color: const Color(0xff002923)
+                              color: const Color(0xff041334)
                                   .withAlpha(dark ? 68 : 19),
                             ),
                           ],

@@ -93,7 +93,10 @@ class _DashboardShellState extends State<DashboardShell> {
       else
         const _SubscriptionLockedTab(),
       if (hasAccess) const WiFiPlansPage() else const _SubscriptionLockedTab(),
-      if (hasAccess && _selectedIndex == 3) const SalesPage() else const _SubscriptionLockedTab(),
+      if (hasAccess && _selectedIndex == 3)
+        const SalesPage()
+      else
+        const _SubscriptionLockedTab(),
       if (hasAccess)
         const OwnerSettingsPage()
       else
@@ -337,7 +340,7 @@ class _DashboardLayout extends OwnerLayout {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xffd8faea),
+        color: const Color(0xffe6f2ff),
         border: Border.all(color: white.withAlpha(180)),
       ),
       child: fit(txt(snapshot.owner.initials, 14, deep, bold)),
@@ -741,7 +744,7 @@ class _DashboardLayout extends OwnerLayout {
   );
   Widget home(bool first) {
     return ColoredBox(
-      color: dark ? const Color(0xff10252c) : deep,
+      color: dark ? const Color(0xff050912) : deep,
       child: SafeArea(
         bottom: false,
         child: ColoredBox(

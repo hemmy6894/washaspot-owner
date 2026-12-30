@@ -354,7 +354,7 @@ class _PaymentLayout extends BillingLayout {
         hintText: '07XX XXX XXX',
         prefixIcon: ico(Icons.phone_android_rounded, 20, muted),
         filled: true,
-        fillColor: dark ? const Color(0xff15232a) : const Color(0xfff8fbfa),
+        fillColor: dark ? const Color(0xff171b25) : const Color(0xfff9fbff),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: border),

@@ -72,33 +72,73 @@ class OwnerSemanticColors extends ThemeExtension<OwnerSemanticColors> {
 }
 
 class WashaSpotTheme {
+  static const logoFinish = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [
+      Color(0xfffcffff),
+      Color(0xff88c2ff),
+      Color(0xffd2edff),
+      Color(0xff639eff),
+    ],
+  );
+  static const logoInk = Color(0xff071944);
+
+  static Widget primaryFinish(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) {
+    if (states.contains(WidgetState.disabled)) {
+      return child ?? const SizedBox.shrink();
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xff659ffb),
+            Color(0xff256fee),
+            Color(0xff135ee8),
+            Color(0xff0a49c8),
+          ],
+          stops: [0, .08, .53, 1],
+        ),
+        border: Border.all(color: const Color(0xff347aff), width: .7),
+      ),
+      child: child,
+    );
+  }
+
   static ThemeData light() {
     const scheme = ColorScheme(
       brightness: Brightness.light,
-      primary: Color(0xFF00675E),
+      primary: Color(0xFF135ee8),
       onPrimary: Color(0xFFFFFFFF),
-      secondary: Color(0xFF00675E),
+      secondary: Color(0xFF135ee8),
       onSecondary: Color(0xFFFFFFFF),
       error: Color(0xFF8C372F),
       onError: Color(0xFFFFFFFF),
       surface: Color(0xFFFFFFFF),
-      onSurface: Color(0xFF102F33),
-      surfaceContainerHighest: Color(0xFFDFEFE9),
-      outline: Color(0xFFD2E3DF),
-      onSurfaceVariant: Color(0xFF415E62),
+      onSurface: Color(0xFF09101f),
+      surfaceContainerHighest: Color(0xFFe5efff),
+      outline: Color(0xFFdbe3ef),
+      onSurfaceVariant: Color(0xFF4d5b70),
     );
     return _build(
       scheme,
       const OwnerSemanticColors(
-        accent: Color(0xFF00675E),
-        success: Color(0xFF00675E),
-        successSurface: Color(0xFFDFEFE9),
+        accent: Color(0xFF135ee8),
+        success: Color(0xFF135ee8),
+        successSurface: Color(0xFFe5efff),
         warning: Color(0xFF8A4B0B),
         warningSurface: Color(0xFFFFF0D8),
         danger: Color(0xFF8C372F),
         dangerSurface: Color(0xFFFAEBE8),
-        chartSecondary: Color(0xFF6F9991),
-        chartTrack: Color(0xFFDFEFE9),
+        chartSecondary: Color(0xFF6c9ae7),
+        chartTrack: Color(0xFFe5efff),
       ),
     );
   }
@@ -106,30 +146,30 @@ class WashaSpotTheme {
   static ThemeData dark() {
     const scheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: Color(0xFF006C60),
-      onPrimary: Color(0xFFF4FFFD),
-      secondary: Color(0xFF72E0CF),
-      onSecondary: Color(0xFF101B1F),
+      primary: Color(0xFF1864ec),
+      onPrimary: Color(0xFFffffff),
+      secondary: Color(0xFF76baff),
+      onSecondary: Color(0xFF06080d),
       error: Color(0xFFFFADA7),
       onError: Color(0xFF3C292C),
-      surface: Color(0xFF18272D),
-      onSurface: Color(0xFFEDF7F6),
-      surfaceContainerHighest: Color(0xFF1B3838),
-      outline: Color(0xFF31484F),
-      onSurfaceVariant: Color(0xFFADC2C6),
+      surface: Color(0xFF121721),
+      onSurface: Color(0xFFf7f9ff),
+      surfaceContainerHighest: Color(0xFF142a4e),
+      outline: Color(0xFF293447),
+      onSurfaceVariant: Color(0xFFaebbd0),
     );
     return _build(
       scheme,
       const OwnerSemanticColors(
-        accent: Color(0xFF72E0CF),
-        success: Color(0xFF72E0CF),
-        successSurface: Color(0xFF1B3838),
+        accent: Color(0xFF76baff),
+        success: Color(0xFF76baff),
+        successSurface: Color(0xFF142a4e),
         warning: Color(0xFFF5C786),
         warningSurface: Color(0xFF3C2F21),
         danger: Color(0xFFFFADA7),
         dangerSurface: Color(0xFF3C292C),
-        chartSecondary: Color(0xFF62A69B),
-        chartTrack: Color(0xFF1B3838),
+        chartSecondary: Color(0xFF4b8aff),
+        chartTrack: Color(0xFF142a4e),
       ),
     );
   }
@@ -147,8 +187,8 @@ class WashaSpotTheme {
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: dark
-          ? const Color(0xFF101B1F)
-          : const Color(0xFFECF4F2),
+          ? const Color(0xFF06080d)
+          : const Color(0xFFf4f7fc),
       canvasColor: scheme.surface,
       textTheme: textTheme.copyWith(
         bodySmall: textTheme.bodySmall?.copyWith(
@@ -207,10 +247,10 @@ class WashaSpotTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surface,
         indicatorColor: dark
-            ? const Color(0xFF1B3838)
-            : const Color(0xFFDFEFE9),
+            ? const Color(0xFF142a4e)
+            : const Color(0xFFe5efff),
         iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (dark && states.contains(WidgetState.selected)) {
+          if (states.contains(WidgetState.selected)) {
             return IconThemeData(color: semantic.accent);
           }
           return null;

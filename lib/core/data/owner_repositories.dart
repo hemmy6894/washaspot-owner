@@ -1412,7 +1412,7 @@ class FixtureOwnerRepository
     'display_name': 'Mikocheni Wi-Fi',
     'welcome_text_en': 'Mikocheni Wi-Fi',
     'welcome_text_sw': 'Karibu kwenye Wi-Fi ya wageni',
-    'primary_color': '#00675E',
+    'primary_color': '#135EE8',
     'draft_version': 2,
     'publication_status': 'DRAFT',
   };
