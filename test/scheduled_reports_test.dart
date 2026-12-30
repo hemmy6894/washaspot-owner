@@ -28,13 +28,13 @@ const schedule = {
 Map<String, Object?> calendar({
   bool empty = false,
   String? status,
-  bool verified = true,
+  bool hasRecipients = true,
 }) => {
   'timezone': 'Africa/Dar_es_Salaam',
   'sites': [
     {'id': 'loc', 'name': 'Sinza'},
   ],
-  'recipients': verified ? ['owner@example.test'] : [],
+  'recipients': hasRecipients ? ['owner@example.test'] : [],
   'schedules': empty ? [] : [schedule],
   'deliveries': [
     if (status != null)
@@ -126,12 +126,30 @@ void main() {
     expect(find.text('Haijathibitishwa'), findsOneWidget);
     expect(find.text('Tuma tena'), findsNothing);
   });
-  testWidgets('24B empty and unverified owner', (t) async {
-    await open(t, (r) => ok(calendar(empty: true, verified: false)));
-    expect(find.text('No schedules yet'), findsOneWidget);
-    expect(find.text('No verified owners'), findsOneWidget);
+  testWidgets('24B no recipient email shows one notice', (t) async {
+    await open(t, (r) => ok(calendar(empty: true, hasRecipients: false)));
+    expect(find.text('No schedules yet'), findsNothing);
+    expect(find.text('No recipients'), findsOneWidget);
+    expect(find.textContaining('verify your email'), findsNothing);
     expect(find.text('New schedule'), findsNothing);
   });
+
+  testWidgets(
+    '24E Kiswahili owners can select a recipient without verification',
+    (t) async {
+      await open(t, (r) => ok(calendar(empty: true)), sw: true);
+      expect(find.text('Hakuna ratiba'), findsOneWidget);
+      await tap(t, 'Ratiba mpya');
+      await t.scrollUntilVisible(
+        find.text('owner@example.test'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Wapokeaji wa ripoti'), findsOneWidget);
+      expect(find.text('owner@example.test'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     '24E a lost create response preserves the request key and saves once',
@@ -152,6 +170,13 @@ void main() {
       });
       await tap(t, 'New schedule');
       await tap(t, 'CSV');
+      await t.scrollUntilVisible(
+        find.text('owner@example.test'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Email recipients'), findsOneWidget);
       await tap(t, 'Save schedule');
       expect(find.textContaining('Change unconfirmed'), findsOneWidget);
       await tap(t, 'Save schedule');
@@ -211,7 +236,7 @@ void main() {
     (t) async {
       await open(t, (r) {
         expect(r.method, 'GET');
-        return ok(calendar(verified: false));
+        return ok(calendar(hasRecipients: false));
       });
       await tap(t, 'Edit schedule');
       await tap(t, 'Save schedule');

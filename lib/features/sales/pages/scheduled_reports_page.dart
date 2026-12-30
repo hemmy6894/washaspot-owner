@@ -102,13 +102,13 @@ class _ScheduledReportsState extends State<ScheduledReportsPage> {
     return u.page(
       u.scheduled,
       [
-        if (data.schedules.isEmpty)
+        if (data.schedules.isEmpty && data.recipients.isNotEmpty)
           u.info(
             Icons.schedule_send_outlined,
             u.l('No schedules yet', 'Hakuna ratiba'),
             u.l('Get your sales by email.', 'Pokea mauzo yako kwa barua pepe.'),
           )
-        else ...[
+        else if (data.schedules.isNotEmpty) ...[
           u.note(Icons.public_rounded, data.timezone.replaceAll('_', ' ')),
           u.gap(14),
           for (final schedule in data.schedules) ...[
@@ -191,10 +191,10 @@ class _ScheduledReportsState extends State<ScheduledReportsPage> {
         if (data.recipients.isEmpty)
           u.banner(
             Icons.mark_email_unread_outlined,
-            u.l('No verified owners', 'Hakuna mmiliki aliyethibitishwa'),
+            u.l('No recipients', 'Hakuna wapokeaji'),
             u.l(
-              'Sign in again and verify your email.',
-              'Ingia tena na uthibitishe barua pepe yako.',
+              'Add an email address to an active owner account.',
+              'Ongeza barua pepe kwenye akaunti hai ya mmiliki.',
             ),
             warn: true,
           ),

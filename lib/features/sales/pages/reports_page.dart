@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:file_saver/file_saver.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -24,6 +25,144 @@ class _ReportsState extends State<ReportsPage> {
   OwnerReportExport? export;
   bool busy = false;
   _Step step = _Step.form;
+  ReportFilters? filters;
+  ReportLocation? location;
+  String? routerId;
+  DateTime? from, to;
+  bool filtersFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loadFilters();
+  }
+
+  Future<void> loadFilters() async {
+    try {
+      final result = await context
+          .read<ReportRepository>()
+          .fetchReportFilters();
+      if (mounted) setState(() => filters = result);
+    } catch (_) {
+      if (mounted) setState(() => filtersFailed = true);
+    }
+  }
+
+  Future<void> chooseDate(bool sw, bool start) async {
+    final today = DateUtils.dateOnly(filters!.today);
+    final limit = DateTime(from!.year, from!.month, from!.day + 365);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: start ? from : to,
+      currentDate: today,
+      firstDate: start ? DateTime(1900) : from!,
+      lastDate: start || limit.isAfter(today) ? today : limit,
+      helpText: start ? (sw ? 'Kuanzia' : 'From') : (sw ? 'Hadi' : 'To'),
+      cancelText: sw ? 'Ghairi' : 'Cancel',
+      confirmText: sw ? 'Sawa' : 'Done',
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
+    );
+    if (!mounted || picked == null || picked == (start ? from : to)) return;
+    setState(() {
+      key = null;
+      if (start) {
+        from = picked;
+        final last = DateTime(picked.year, picked.month, picked.day + 365);
+        if (to!.isBefore(picked) || to!.isAfter(last)) to = picked;
+      } else {
+        to = picked;
+      }
+    });
+  }
+
+  Future<String?> pickOption(Map<String, String> options, String selected) {
+    final rows = options.entries.toList();
+    return showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: options.length,
+          itemBuilder: (_, index) {
+            final option = rows[index];
+            return ListTile(
+              title: Text(option.value),
+              selected: selected == option.key,
+              trailing: selected == option.key
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () => Navigator.pop(sheet, option.key),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> choosePeriod(Map<String, String> periods) async {
+    final result = await pickOption(periods, period);
+    if (!mounted || result == null || result == period) return;
+    setState(() {
+      if (result == 'custom') {
+        final today = DateUtils.dateOnly(filters!.today);
+        from ??= DateTime(today.year, today.month);
+        to ??= today;
+      }
+      period = result;
+      key = null;
+    });
+  }
+
+  Future<void> chooseScope(String allLabel, {required bool router}) async {
+    final options = router
+        ? {'': allLabel, ...location!.routers}
+        : {
+            '': allLabel,
+            for (final site in filters!.locations) site.id: site.name,
+          };
+    final selected = (router ? routerId : location?.id) ?? '';
+    final result = await pickOption(options, selected);
+    if (!mounted || result == null || result == selected) return;
+    setState(() {
+      key = null;
+      if (router) {
+        routerId = result.isEmpty ? null : result;
+      } else {
+        location = result.isEmpty
+            ? null
+            : filters!.locations.firstWhere((site) => site.id == result);
+        routerId = null;
+      }
+    });
+  }
+
+  Widget field(
+    SalesLayout u,
+    String label,
+    String value,
+    VoidCallback? change, {
+    bool date = false,
+  }) {
+    final editable = step == _Step.form && change != null;
+    final row = u.pad(
+      u.lane([
+        Expanded(child: u.txt(label, 14, u.muted)),
+        Expanded(flex: 2, child: u.txt(value, 15, u.ink, bold, TextAlign.end)),
+        if (editable) ...[
+          u.sp(6),
+          u.ico(
+            date ? Icons.calendar_today_outlined : Icons.expand_more_rounded,
+            date ? 17 : 22,
+          ),
+        ],
+      ]),
+      0,
+      15,
+    );
+    return editable ? u.tap(row, busy ? null : change) : row;
+  }
+
   String _newKey() {
     final random = Random.secure();
     return 'report-${List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
@@ -73,6 +212,12 @@ class _ReportsState extends State<ReportsPage> {
         final result = await repo.createGuestSalesExport(
           format: format,
           period: period,
+          siteId: location?.id,
+          routerId: routerId,
+          from: period == 'custom'
+              ? DateFormat('yyyy-MM-dd').format(from!)
+              : null,
+          to: period == 'custom' ? DateFormat('yyyy-MM-dd').format(to!) : null,
           idempotencyKey: key!,
         );
         if (mounted) accept(result);
@@ -129,10 +274,14 @@ class _ReportsState extends State<ReportsPage> {
   @override
   Widget build(BuildContext context) {
     final u = SalesLayout(context);
+    final sw = u.sw;
+    final allLocations = u.all;
+    final allRouters = u.l('All routers', 'Ruta zote');
     final periods = {
       'today': u.today,
       'last_7_days': u.l('Last 7 days', 'Siku 7 zilizopita'),
       'this_month': u.l('This month', 'Mwezi huu'),
+      if (filters != null) 'custom': u.l('Custom dates', 'Tarehe maalum'),
     };
     final form = step == _Step.form,
         pending = step == _Step.pending,
@@ -254,41 +403,61 @@ class _ReportsState extends State<ReportsPage> {
         u.h(u.l('Report details', 'Maelezo ya ripoti')),
         u.gap(11),
         u.group([
-          if (form)
-            u.pad(
-              u.lane([
-                Expanded(child: u.txt(u.l('Period', 'Kipindi'), 14, u.muted)),
-                DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: period,
-                    icon: u.ico(Icons.expand_more_rounded),
-                    items: [
-                      for (final entry in periods.entries)
-                        DropdownMenuItem(
-                          value: entry.key,
-                          child: u.txt(entry.value, 15, u.ink, bold),
-                        ),
-                    ],
-                    onChanged: busy
-                        ? null
-                        : (value) {
-                            if (value != null && value != period) {
-                              setState(() {
-                                period = value;
-                                key = null;
-                              });
-                            }
-                          },
-                  ),
-                ),
-              ]),
-              0,
-              3,
+          field(
+            u,
+            u.l('Period', 'Kipindi'),
+            periods[period]!,
+            () => choosePeriod(periods),
+          ),
+          if (period == 'custom') ...[
+            field(
+              u,
+              u.l('From', 'Kuanzia'),
+              DateFormat('dd/MM/yyyy').format(from!),
+              () => chooseDate(sw, true),
+              date: true,
+            ),
+            field(
+              u,
+              u.l('To', 'Hadi'),
+              DateFormat('dd/MM/yyyy').format(to!),
+              () => chooseDate(sw, false),
+              date: true,
+            ),
+          ],
+          field(
+            u,
+            u.l('Location', 'Eneo'),
+            location?.name ?? allLocations,
+            filters == null || filters!.locations.isEmpty
+                ? null
+                : () => chooseScope(allLocations, router: false),
+          ),
+          if (location != null)
+            field(
+              u,
+              u.l('Router', 'Ruta'),
+              location!.routers.isEmpty
+                  ? u.l('No routers', 'Hakuna ruta')
+                  : location!.routers[routerId] ?? allRouters,
+              location!.routers.isEmpty
+                  ? null
+                  : () => chooseScope(allRouters, router: true),
+            ),
+          if (form && filtersFailed)
+            TextButton.icon(
+              onPressed: busy
+                  ? null
+                  : () {
+                      setState(() => filtersFailed = false);
+                      loadFilters();
+                    },
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(u.l('Retry loading locations', 'Pakia maeneo tena')),
             )
-          else
-            u.detail(u.l('Period', 'Kipindi'), periods[period]!),
-          u.detail(u.l('Locations', 'Maeneo'), u.all),
-          if (!form) u.detail(u.l('Format', 'Aina ya faili'), format),
+          else if (form && filters == null)
+            const LinearProgressIndicator(),
+          if (!form) field(u, u.l('Format', 'Aina ya faili'), format, null),
         ]),
         if (form) ...[
           u.gap(25),

@@ -17,6 +17,21 @@ class _Sales extends FixtureOwnerRepository {
   bool unavailable = false, denied = false, zero = false, missing = false;
   final keys = <String>[];
   String? requestedPeriod, requestedStatus;
+  String? requestedSite, requestedRouter, requestedFrom, requestedTo;
+  bool filtersOffline = false;
+
+  @override
+  Future<ReportFilters> fetchReportFilters() async {
+    if (filtersOffline) {
+      throw const OwnerRepositoryException('networkUnavailable');
+    }
+    return ReportFilters(DateTime(2026, 12, 30), const [
+      ReportLocation('sinza', 'Sinza', {'r1': 'NJ 01', 'r2': 'NJ 02'}),
+      ReportLocation('other', 'Mikocheni', {'r3': 'Office'}),
+      ReportLocation('empty', 'Empty site', {}),
+    ]);
+  }
+
   bool onlyRefunds = false, onlyToday = false;
   OwnerGuestSale get sale => OwnerGuestSale(
     saleId: 'WS-T1',
@@ -77,11 +92,16 @@ class _Sales extends FixtureOwnerRepository {
     String? to,
     required String format,
     String? siteId,
+    String? routerId,
     required String idempotencyKey,
   }) async {
     keys.add(idempotencyKey);
     this.format = format;
     requestedPeriod = period;
+    requestedSite = siteId;
+    requestedRouter = routerId;
+    requestedFrom = from;
+    requestedTo = to;
     if (unavailable) throw const OwnerRepositoryException('networkUnavailable');
     return result;
   }
@@ -127,6 +147,114 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  Future<void> select(WidgetTester t, String text) async {
+    final item = find.text(text).last;
+    await t.ensureVisible(item);
+    await t.pumpAndSettle();
+    await t.tap(item);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('custom calendar and location select only a matching router', (
+    t,
+  ) async {
+    final repo = _Sales();
+    await _open(t, const ReportsPage(), repo);
+    expect(find.text('Router'), findsNothing);
+    await select(t, 'All locations');
+    await select(t, 'Sinza');
+    await select(t, 'All routers');
+    expect(find.text('Office'), findsNothing);
+    await select(t, 'NJ 02');
+    await select(t, 'This month');
+    await select(t, 'Custom dates');
+    await select(t, 'From');
+    await select(t, '15');
+    await select(t, 'Done');
+    await select(t, 'To');
+    await select(t, '23');
+    await select(t, 'Done');
+    await select(t, 'CSV');
+    await select(t, 'Create report');
+    expect(repo.requestedSite, 'sinza');
+    expect(repo.requestedRouter, 'r2');
+    expect(repo.requestedFrom, '2026-12-15');
+    expect(repo.requestedTo, '2026-12-23');
+    expect(repo.format, 'CSV');
+    expect(find.text('Preparing report'), findsOneWidget);
+    expect(find.text('NJ 02'), findsOneWidget);
+    expect(find.text('23/12/2026'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('changing location clears the router and changes retry key', (
+    t,
+  ) async {
+    final repo = _Sales()..unavailable = true;
+    await _open(t, const ReportsPage(), repo);
+    for (final text in [
+      'All locations',
+      'Sinza',
+      'All routers',
+      'NJ 01',
+      'Create report',
+      'Review report',
+      'Sinza',
+      'Mikocheni',
+    ]) {
+      await select(t, text);
+    }
+    expect(find.text('NJ 01'), findsNothing);
+    await select(t, 'All routers');
+    expect(find.text('NJ 02'), findsNothing);
+    await select(t, 'Office');
+    await select(t, 'Mikocheni');
+    await select(t, 'Empty site');
+    expect(find.text('No routers'), findsOneWidget);
+    await select(t, 'Empty site');
+    await select(t, 'All locations');
+    expect(find.text('Router'), findsNothing);
+    repo.unavailable = false;
+    await select(t, 'Create report');
+    expect(repo.requestedRouter, isNull);
+    expect(repo.requestedSite, isNull);
+    expect(repo.requestedFrom, isNull);
+    expect(repo.keys.toSet(), hasLength(2));
+  });
+
+  testWidgets(
+    'Kiswahili retry loads filters and clears custom dates for presets',
+    (t) async {
+      final repo = _Sales()..filtersOffline = true;
+      await _open(t, const ReportsPage(), repo, sw: true);
+      await select(t, 'Mwezi huu');
+      expect(find.text('Tarehe maalum'), findsNothing);
+      await select(t, 'Leo');
+      await select(t, 'Leo');
+      await select(t, 'Mwezi huu');
+      repo.filtersOffline = false;
+      for (final text in [
+        'Pakia maeneo tena',
+        'Maeneo yote',
+        'Sinza',
+        'Ruta zote',
+        'NJ 01',
+        'Mwezi huu',
+        'Tarehe maalum',
+        'Tarehe maalum',
+        'Leo',
+        'Andaa ripoti',
+      ]) {
+        await select(t, text);
+      }
+      expect(repo.requestedPeriod, 'today');
+      expect(repo.requestedRouter, 'r1');
+      expect(repo.format, 'PDF');
+      expect(repo.requestedFrom, isNull);
+      expect(repo.requestedTo, isNull);
+    },
+  );
+
   testWidgets(
     'today refund shortcut maintains date and switches to unverified',
     (t) async {

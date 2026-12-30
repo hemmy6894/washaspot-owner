@@ -2002,6 +2002,36 @@ void main() {
     expect(requests.last.url.queryParameters['status'], 'PENDING');
   });
 
+  test('report filters and calendar dates are sent without a preset period', () async {
+    await const FlutterSecureStorage().write(
+      key: 'washaspot_owner_access_token',
+      value: 'owner-token-test-only',
+    );
+    final client = MockClient((request) async {
+      if (request.method == 'GET') {
+        expect(request.url.path, '/api/v1/owner/reports/filters');
+        return http.Response(jsonEncode({
+          'today': '2026-12-30',
+          'sites': [
+            {'id':'site1','name':'Sinza','routers':[{'id':'router1','name':'NJ 01'}]},
+          ],
+        }),200);
+      }
+      expect(request.url.path, '/api/v1/owner/reports/exports');
+      expect(jsonDecode(request.body), {
+        'report_type':'GUEST_SALES','site_id':'site1','router_id':'router1',
+        'from':'2026-12-03','to':'2026-12-12','format':'PDF',
+      });
+      return http.Response(jsonEncode({'export_id':'export1','format':'PDF','status':'PENDING'}),202);
+    });
+    final repo = ApiOwnerRepository(OwnerApiClient(baseUrl: 'https://api.test', client: client));
+    final options = await repo.fetchReportFilters();
+    expect(options.today, DateTime(2026,12,30));
+    expect(options.locations.single.routers, {'router1':'NJ 01'});
+    await repo.createGuestSalesExport(siteId: 'site1', routerId: 'router1', period: 'custom',
+      from: '2026-12-03', to:'2026-12-12', format:'PDF', idempotencyKey:'custom-report');
+  });
+
   test(
     'guest sales export uses idempotent job, status, then ready file',
     () async {

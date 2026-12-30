@@ -72,8 +72,8 @@ class _ScheduleEditorState extends State<ScheduleEditor> {
         !sites.every(data.sites.containsKey)) {
       setState(
         () => problem = label(
-          'Check locations and select 1–10 verified owners.',
-          'Kagua maeneo na uchague wamiliki 1–10 waliothibitishwa.',
+          'Check locations and select 1–10 owners.',
+          'Kagua maeneo na uchague wamiliki 1–10.',
         ),
       );
       return;
@@ -260,7 +260,7 @@ class _ScheduleEditorState extends State<ScheduleEditor> {
                 ),
             ]),
             u.gap(17),
-            u.h(u.l('Verified owners', 'Wamiliki waliothibitishwa')),
+            u.h(u.l('Email recipients', 'Wapokeaji wa ripoti')),
             u.gap(10),
             u.group([
               for (final email in {...data.recipients, ...recipients})

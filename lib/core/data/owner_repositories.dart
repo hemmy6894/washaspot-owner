@@ -715,6 +715,32 @@ abstract interface class SalesRepository {
   Future<OwnerSalesSummary> fetchTodaySalesSummary();
 }
 
+class ReportLocation {
+  const ReportLocation(this.id, this.name, this.routers);
+
+  final String id;
+  final String name;
+  final Map<String, String> routers;
+}
+
+class ReportFilters {
+  const ReportFilters(this.today, this.locations);
+
+  final DateTime today;
+  final List<ReportLocation> locations;
+
+  factory ReportFilters.fromJson(Map<String, Object?> json) => ReportFilters(
+    DateTime.parse(json['today'] as String),
+    [
+      for (final site in (json['sites'] as List).cast<Map<String, dynamic>>())
+        ReportLocation(site['id'] as String, site['name'] as String, {
+          for (final router in (site['routers'] as List).cast<Map<String, dynamic>>())
+            router['id'] as String: router['name'] as String,
+        }),
+    ],
+  );
+}
+
 class OwnerReportExport {
   const OwnerReportExport({
     required this.exportId,
@@ -732,12 +758,14 @@ class OwnerReportExport {
 }
 
 abstract interface class ReportRepository {
+  Future<ReportFilters> fetchReportFilters();
   Future<OwnerReportExport> createGuestSalesExport({
     String period = 'this_month',
     String? from,
     String? to,
     required String format,
     String? siteId,
+    String? routerId,
     required String idempotencyKey,
   });
   Future<OwnerReportExport> fetchReportExport(String exportId);
@@ -1535,12 +1563,25 @@ class FixtureOwnerRepository
       const OwnerSalesSummary(confirmedAmount: 68000, settledAmount: 61000,latest:_fixtureSales);
 
   @override
+  Future<ReportFilters> fetchReportFilters() async => ReportFilters(
+    DateTime.now(),
+    [
+      for (final site in await fetchSites())
+        ReportLocation(site.siteId, site.name, {
+          for (var i = 1; i <= (site.routerCount ?? 0); i++)
+            '${site.siteId}-$i': 'Router $i',
+        }),
+    ],
+  );
+
+  @override
   Future<OwnerReportExport> createGuestSalesExport({
     String period = 'this_month',
     String? from,
     String? to,
     required String format,
     String? siteId,
+    String? routerId,
     required String idempotencyKey,
   }) async => OwnerReportExport(
     exportId: 'fixture-report-$format',
@@ -2924,12 +2965,22 @@ class ApiOwnerRepository
   }
 
   @override
+  Future<ReportFilters> fetchReportFilters() async {
+    try {
+      return ReportFilters.fromJson(await _api.get('$_prefix/reports/filters'));
+    } on OwnerApiException catch (error) {
+      throw _mapError(error);
+    }
+  }
+
+  @override
   Future<OwnerReportExport> createGuestSalesExport({
     String period = 'this_month',
     String? from,
     String? to,
     required String format,
     String? siteId,
+    String? routerId,
     required String idempotencyKey,
   }) async {
     try {
@@ -2940,7 +2991,13 @@ class ApiOwnerRepository
           body: {
             'report_type': 'GUEST_SALES',
             'site_id': siteId,
-            if(from==null && to==null)'period':period else ...{'from': from, 'to': to},
+            'router_id': ?routerId,
+            if (from == null && to == null)
+              'period': period
+            else ...{
+              'from': from,
+              'to': to,
+            },
             'format': format,
           },
         ),
